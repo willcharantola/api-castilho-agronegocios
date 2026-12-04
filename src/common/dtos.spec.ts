@@ -6,6 +6,8 @@ import { CreateLoteDto } from '../lotes/dto/create-lote.dto';
 import { UpdateNegocioDto } from '../negocios/dto/update-negocio.dto';
 import { CreateNegocioDto } from '../negocios/dto/create-negocio.dto';
 import { CreateCompradorDto } from '../compradores/dto/create-comprador.dto';
+import { UpdateCompradorDto } from '../compradores/dto/update-comprador.dto';
+import { UpdateFazendaDto } from '../fazendas/dto/update-fazenda.dto';
 import { CreatePecuaristaDto } from '../pecuaristas/dto/create-pecuarista.dto';
 import { UpdatePecuaristaDto } from '../pecuaristas/dto/update-pecuarista.dto';
 
@@ -242,7 +244,7 @@ describe('DTOs do novo modelo de dados', () => {
       ).rejects.toThrow();
     });
 
-    it('frigorífico exige inscrição estadual no formato 00.000.000-0 e recusa pessoa de contato', async () => {
+    it('frigorífico exige inscrição estadual (MS/GO, MT ou SP) e recusa pessoa de contato', async () => {
       const COMPRADOR = {
         nome_empresa: 'Frigorífico X',
         cnpj: '11.222.333/0001-81',
@@ -259,7 +261,7 @@ describe('DTOs do novo modelo de dados', () => {
         '   ',
         'ISENTO',
         '12345678',
-        '1234567890123',
+        '2812345678',
       ]) {
         await expect(
           validar(CreateCompradorDto, { ...COMPRADOR, inscricao_estadual }),
@@ -277,6 +279,12 @@ describe('DTOs do novo modelo de dados', () => {
     it.each([
       ['28.766.688-3', '28.766.688-3'],
       ['287666883', '28.766.688-3'],
+      ['28-766-688.3', '28.766.688-3'],
+      ['00130000019', '0013000001-9'],
+      ['110042490114', '110.042.490.114'],
+      ['110042490114999', '110.042.490.114'],
+      ['P012345678123', 'P-01234567.8/123'],
+      ['p-01234567.8/123', 'P-01234567.8/123'],
     ])(
       'inscrição estadual aceita %s e grava %s',
       async (inscricao_estadual, gravado) => {
@@ -286,7 +294,7 @@ describe('DTOs do novo modelo de dados', () => {
       },
     );
 
-    it.each(['28766688', '28.766.688-34', 'ABC', '28-766-688.3'])(
+    it.each(['28766688', '28.766.688-34', '28.123.456', 'ABC', 'P0123', ''])(
       'inscrição estadual recusa %s',
       async (inscricao_estadual) => {
         await expect(
@@ -565,5 +573,34 @@ describe('DTOs do novo modelo de dados', () => {
         }),
       ).rejects.toThrow();
     });
+  });
+});
+
+describe('inscrição estadual na edição (PATCH)', () => {
+  it('normaliza um valor válido', async () => {
+    await expect(
+      validar(UpdateFazendaDto, { inscricao_estadual: 'P012345678123' }),
+    ).resolves.toMatchObject({ inscricao_estadual: 'P-01234567.8/123' });
+    await expect(
+      validar(UpdateCompradorDto, { inscricao_estadual: '110042490114' }),
+    ).resolves.toMatchObject({ inscricao_estadual: '110.042.490.114' });
+  });
+
+  it('deixa passar o valor antigo como veio (o service só o aceita se não mudou)', async () => {
+    await expect(
+      validar(UpdateFazendaDto, {
+        nome_fazenda: 'Nova',
+        inscricao_estadual: ' ',
+      }),
+    ).resolves.toMatchObject({ inscricao_estadual: ' ' });
+    await expect(
+      validar(UpdateCompradorDto, { inscricao_estadual: 'ISENTO' }),
+    ).resolves.toMatchObject({ inscricao_estadual: 'ISENTO' });
+  });
+
+  it('recusa mais de 20 caracteres', async () => {
+    await expect(
+      validar(UpdateFazendaDto, { inscricao_estadual: 'X'.repeat(21) }),
+    ).rejects.toThrow();
   });
 });

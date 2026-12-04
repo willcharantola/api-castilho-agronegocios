@@ -116,7 +116,7 @@ model fazenda {
   nome_fazenda       String               @db.VarChar(50)
   municipio          String               @db.VarChar(20)
   cnpj               String?              @db.VarChar(18)
-  inscricao_estadual String               @db.VarChar(12)
+  inscricao_estadual String               @db.VarChar(20)
   marca_url          String?              @db.VarChar(500)
   marca_escrita      String?              @db.VarChar(10)
   localizacao_google String?              @db.VarChar(500)
@@ -257,7 +257,7 @@ model comprador {
   comprador_id       Int       @id @default(autoincrement())
   nome_empresa       String    @db.VarChar(50)
   cnpj               String    @db.VarChar(18)
-  inscricao_estadual String    @db.VarChar(12)
+  inscricao_estadual String    @db.VarChar(20)
   municipio          String    @db.VarChar(30)
   uuid_origem        String?   @unique @db.Uuid
   negocio            negocio[]

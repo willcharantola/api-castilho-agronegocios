@@ -8,10 +8,11 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
+import { CnpjOpcional } from '../../common/documentos.util';
 import {
-  CnpjOpcional,
-  InscricaoEstadual,
-} from '../../common/documentos.util';
+  IsInscricaoEstadual,
+  TAMANHO_MAXIMO_IE,
+} from '../../common/inscricao-estadual.util';
 import { IsLocalizacaoGoogle } from '../../common/localizacao.util';
 
 const fazendaNova = (o: FazendaDoPecuaristaDto) => o.fazenda_id === undefined;
@@ -45,21 +46,24 @@ export class FazendaDoPecuaristaDto {
   municipio?: string;
 
   @ApiPropertyOptional({
-    maxLength: 12,
+    maxLength: TAMANHO_MAXIMO_IE,
     example: '28.766.688-3',
-    description: 'Fazenda nova. Inscrição estadual (MS), 00.000.000-0.',
+    description:
+      'Fazenda nova. Inscrição estadual com ou sem pontuação (mesmas regras de ' +
+      'CreateFazendaDto): MS/GO 9 dígitos, MT 11, SP 12 ou produtor rural SP, P + 12.',
   })
   @ValidateIf(fazendaNova)
   @IsString()
-  @IsNotEmpty()
-  @InscricaoEstadual()
-  @MaxLength(12)
+  @IsNotEmpty({ message: 'Informe a inscrição estadual' })
+  @IsInscricaoEstadual('fazenda')
+  @MaxLength(TAMANHO_MAXIMO_IE)
   inscricao_estadual?: string;
 
   @ApiPropertyOptional({
     maxLength: 18,
     nullable: true,
-    description: 'Fazenda nova, opcional. CNPJ próprio da fazenda (mesmas regras de CreateFazendaDto).',
+    description:
+      'Fazenda nova, opcional. CNPJ próprio da fazenda (mesmas regras de CreateFazendaDto).',
   })
   @IsOptional()
   @CnpjOpcional()
