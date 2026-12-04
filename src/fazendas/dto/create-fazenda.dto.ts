@@ -6,10 +6,11 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
+import { CnpjOpcional } from '../../common/documentos.util';
 import {
-  CnpjOpcional,
-  InscricaoEstadual,
-} from '../../common/documentos.util';
+  IsInscricaoEstadual,
+  TAMANHO_MAXIMO_IE,
+} from '../../common/inscricao-estadual.util';
 import { IsLocalizacaoGoogle } from '../../common/localizacao.util';
 
 export class CreateFazendaDto {
@@ -26,14 +27,17 @@ export class CreateFazendaDto {
   municipio: string;
 
   @ApiProperty({
-    maxLength: 12,
+    maxLength: TAMANHO_MAXIMO_IE,
     example: '28.766.688-3',
-    description: 'Inscrição estadual (MS), 00.000.000-0; aceita também só os 9 dígitos.',
+    description:
+      'Inscrição estadual da fazenda, com ou sem pontuação; gravada com a máscara do estado, ' +
+      'deduzido pela quantidade de dígitos: MS/GO 9 (28.123.456-8), MT 11 (0013000001-9), ' +
+      'SP 12 (110.042.490.114) ou produtor rural SP, P + 12 (P-01234567.8/123).',
   })
   @IsString()
-  @IsNotEmpty()
-  @InscricaoEstadual()
-  @MaxLength(12)
+  @IsNotEmpty({ message: 'Informe a inscrição estadual' })
+  @IsInscricaoEstadual('fazenda')
+  @MaxLength(TAMANHO_MAXIMO_IE)
   inscricao_estadual: string;
 
   @ApiPropertyOptional({

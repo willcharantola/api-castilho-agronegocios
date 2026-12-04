@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { impedirExclusaoComNegocios } from '../common/exclusao.util';
+import { comInscricaoEstadualParaAtualizar } from '../common/inscricao-estadual.util';
 import { criarIdempotente } from '../common/idempotencia.util';
 import { handlePrismaError } from '../common/prisma-error.util';
 import { PrismaService } from '../prisma/prisma.service';
@@ -71,11 +72,17 @@ export class FazendasService {
 
   async update(fazendaId: number, dto: UpdateFazendaDto) {
     this.validarMarcaUrl(dto.marca_url);
-    await this.findOne(fazendaId);
+    const atual = await this.findOne(fazendaId);
+    // IE antiga fora do padrão reenviada sem alteração não bloqueia a edição.
+    const data = comInscricaoEstadualParaAtualizar(
+      dto,
+      atual.inscricao_estadual,
+      'fazenda',
+    );
     try {
       return await this.prisma.fazenda.update({
         where: { fazenda_id: fazendaId },
-        data: dto,
+        data,
       });
     } catch (error) {
       handlePrismaError(error);

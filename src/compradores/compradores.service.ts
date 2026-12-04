@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { impedirExclusaoComNegocios } from '../common/exclusao.util';
+import { comInscricaoEstadualParaAtualizar } from '../common/inscricao-estadual.util';
 import { criarIdempotente } from '../common/idempotencia.util';
 import { handlePrismaError } from '../common/prisma-error.util';
 import {
@@ -40,7 +41,9 @@ export class CompradoresService {
   ): Promise<{ itens: CompradorUnificado[]; total: number }> {
     const termo = busca?.trim();
     const contem = (campo: string) =>
-      termo ? { [campo]: { contains: termo, mode: 'insensitive' as const } } : {};
+      termo
+        ? { [campo]: { contains: termo, mode: 'insensitive' as const } }
+        : {};
     const [frigorificos, pecuaristas] = await Promise.all([
       this.prisma.comprador.findMany({
         where: termo ? { OR: [contem('nome_empresa'), contem('cnpj')] } : {},
@@ -77,11 +80,17 @@ export class CompradoresService {
   }
 
   async update(compradorId: number, dto: UpdateCompradorDto) {
-    await this.findOne(compradorId);
+    const atual = await this.findOne(compradorId);
+    // IE antiga fora do padrão reenviada sem alteração não bloqueia a edição.
+    const data = comInscricaoEstadualParaAtualizar(
+      dto,
+      atual.inscricao_estadual,
+      'frigorifico',
+    );
     try {
       return await this.prisma.comprador.update({
         where: { comprador_id: compradorId },
-        data: dto,
+        data,
       });
     } catch (error) {
       handlePrismaError(error);

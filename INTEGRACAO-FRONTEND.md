@@ -131,7 +131,7 @@ Base URL: `NEXT_PUBLIC_API_URL`. Todos exigem JWT exceto os marcados como **púb
 | Lotes | `GET/POST /negocios/:negocioId/lotes`, `GET/PATCH/DELETE /lotes/:id` | `DELETE` responde `409` se o lote tiver cabeças |
 | Gados | `GET/POST /gados`, `GET/PATCH/DELETE /gados/:id` | Cada gado pertence a um `lote_id` (e ao negócio pelo lote) |
 | Configurações | `GET /configuracoes/impostos`, `PATCH /configuracoes/impostos`, `GET /configuracoes/empresa`, `PATCH /configuracoes/empresa` | Alíquotas e dados cadastrais da empresa do usuário logado. `PATCH` **exige `Admin`** |
-| Compradores (frigoríficos) | `GET/POST /compradores`, `GET /compradores/opcoes?busca=&limite=&pagina=`, `GET/PATCH/DELETE /compradores/:id` | Sem `telefone` (bd-12) nem `pessoa_contato` (bd-13); `inscricao_estadual` obrigatória (texto livre, até 12, ex.: `"ISENTO"`). `opcoes` devolve frigoríficos **e** pecuaristas no formato do comprador unificado, ordenados por nome: `{ itens, total }` |
+| Compradores (frigoríficos) | `GET/POST /compradores`, `GET /compradores/opcoes?busca=&limite=&pagina=`, `GET/PATCH/DELETE /compradores/:id` | Sem `telefone` (bd-12) nem `pessoa_contato` (bd-13); `inscricao_estadual` obrigatória (MS/GO, MT ou SP; ver seção 5). `opcoes` devolve frigoríficos **e** pecuaristas no formato do comprador unificado, ordenados por nome: `{ itens, total }` |
 | Tipos de gado | `GET /tipos-gado`, `POST /tipos-gado`, `PATCH/DELETE /tipos-gado/:id` | Nomes sugeridos para lotes, da empresa do JWT. `POST/PATCH/DELETE` **exigem `Admin`**; nome repetido (sem maiúsculas) → `409` |
 
 A documentação interativa (Swagger) está em `${NEXT_PUBLIC_API_URL}/docs` — útil para explorar
@@ -141,8 +141,16 @@ payloads exatos e testar chamadas com o botão "Authorize".
 
 **Documentos (validados pela API, gravados formatados):** `pecuarista.cpf_cnpj` precisa ser CPF válido
 (pessoa `"fisico"`) ou CNPJ válido (`"juridico"`); `comprador.cnpj` e `fazenda.cnpj` (opcional) precisam
-ser CNPJ válido; `fazenda.inscricao_estadual` segue o formato de MS `00.000.000-0`. Todos aceitam só os
-dígitos. Dígito verificador errado ou formato inválido → `400`.
+ser CNPJ válido. Todos aceitam só os dígitos. Dígito verificador errado ou formato inválido → `400`.
+
+**Inscrição estadual** (`comprador.inscricao_estadual` e `fazenda.inscricao_estadual`, até 20 caracteres):
+o estado sai da quantidade de dígitos e o valor é gravado com a máscara — MS/GO, 9 dígitos
+`28.123.456-8`; MT, 11 `0013000001-9`; SP, 12 `110.042.490.114`; e, **só na fazenda**, produtor rural
+SP, `P` + 12 `P-01234567.8/123`. Aceita com ou sem pontuação; excesso de dígitos é cortado. Só o
+formato é conferido (dígito verificador não). Na edição (PATCH), um valor antigo fora do padrão (ex.:
+em branco) reenviado **igual ao gravado** é ignorado e não bloqueia o resto; um valor diferente precisa
+estar no formato. Utilitário: `src/common/inscricao-estadual.util.ts` (cópia idêntica no front em
+`src/lib/inscricao-estadual.ts`).
 
 Os nomes de campo vêm direto das colunas do banco (não são `camelCase`, são `snake_case` com
 prefixo da entidade nas chaves primárias). Isso é diferente do que muitas convenções de front-end

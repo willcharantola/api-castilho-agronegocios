@@ -6,7 +6,11 @@ import {
   IsUUID,
   MaxLength,
 } from 'class-validator';
-import { Cnpj, InscricaoEstadual } from '../../common/documentos.util';
+import { Cnpj } from '../../common/documentos.util';
+import {
+  IsInscricaoEstadual,
+  TAMANHO_MAXIMO_IE,
+} from '../../common/inscricao-estadual.util';
 
 export class CreateCompradorDto {
   @ApiProperty({ maxLength: 50 })
@@ -27,16 +31,17 @@ export class CreateCompradorDto {
   cnpj: string;
 
   @ApiProperty({
-    maxLength: 12,
-    example: '28.123.456-7',
+    maxLength: TAMANHO_MAXIMO_IE,
+    example: '28.123.456-8',
     description:
-      'Inscrição estadual do frigorífico (MS), como a da fazenda: aceita sem pontuação e é ' +
-      'gravada como 00.000.000-0.',
+      'Inscrição estadual do frigorífico, com ou sem pontuação; gravada com a máscara do ' +
+      'estado, deduzido pela quantidade de dígitos: MS/GO 9 (28.123.456-8), MT 11 ' +
+      '(0013000001-9), SP 12 (110.042.490.114).',
   })
   @IsString()
   @IsNotEmpty({ message: 'Informe a inscrição estadual' })
-  @InscricaoEstadual()
-  @MaxLength(12)
+  @IsInscricaoEstadual('frigorifico')
+  @MaxLength(TAMANHO_MAXIMO_IE)
   inscricao_estadual: string;
 
   @ApiProperty({ maxLength: 30 })
