@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
-import { podeAcessarNegocio } from '../auth/permissoes.util';
+import { ehAdmin, podeAcessarNegocio } from '../auth/permissoes.util';
 import { Prisma } from '@prisma/client';
 import {
   NOME_LOTE_UNICO,
@@ -21,6 +21,10 @@ import {
 import { criarIdempotente } from '../common/idempotencia.util';
 import { handlePrismaError } from '../common/prisma-error.util';
 import { horaAtual, horaParaDate } from '../common/time.util';
+import {
+  filtroPecuaristasVisiveis,
+  MENSAGEM_PECUARISTA_NAO_ENCONTRADO,
+} from '../pecuaristas/pecuaristas-visibilidade';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   calcularComissao,
@@ -270,12 +274,40 @@ export class NegociosService {
         empresa_id: true,
         responsavel_id: true,
         status_visualizacao: true,
+        pecuarista_id: true,
+        comprador_pecuarista_id: true,
       },
     });
     if (!negocio || !podeAcessarNegocio(usuario, negocio)) {
       throw new NotFoundException(`Negócio ${negocioId} não encontrado`);
     }
     return negocio;
+  }
+
+  /**
+   * Pecuaristas (vendedor e/ou comprador) escolhidos para um negócio novo ou trocados num
+   * existente precisam ser visíveis para quem grava (Normal: "Todos" ou os seus); senão 404,
+   * como se não existissem. Admin não tem restrição. Os já gravados não são conferidos: a
+   * visibilidade do pecuarista vale para novos negócios, não para os que já existem.
+   */
+  async garantirPecuaristasVisiveis(
+    usuario: AuthenticatedUser,
+    pecuaristaIds: (number | null | undefined)[],
+  ) {
+    if (ehAdmin(usuario)) return;
+    const ids = [
+      ...new Set(pecuaristaIds.filter((id): id is number => id != null)),
+    ];
+    if (ids.length === 0) return;
+    const visiveis = await this.prisma.pecuarista.count({
+      where: {
+        pecuarista_id: { in: ids },
+        ...filtroPecuaristasVisiveis(usuario),
+      },
+    });
+    if (visiveis !== ids.length) {
+      throw new NotFoundException(MENSAGEM_PECUARISTA_NAO_ENCONTRADO);
+    }
   }
 
   /**

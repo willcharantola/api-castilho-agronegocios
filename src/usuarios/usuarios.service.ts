@@ -101,14 +101,15 @@ export class UsuariosService {
     if (alvo.nivel_acesso === 'Admin') {
       await this.garantirOutroAdmin(admin.empresa_id, usuarioId);
     }
-    // A FK de negocio.responsavel_id recusaria a exclusão; aqui sai uma mensagem clara.
-    const negocios = await this.prisma.negocio.count({
-      where: { responsavel_id: usuarioId },
-    });
-    if (negocios > 0) {
+    // As FKs de negocio.responsavel_id e vendedor.responsavel_id recusariam a exclusão;
+    // aqui sai uma mensagem clara, com as contagens.
+    const [pecuaristas, negocios] = await Promise.all([
+      this.prisma.pecuarista.count({ where: { responsavel_id: usuarioId } }),
+      this.prisma.negocio.count({ where: { responsavel_id: usuarioId } }),
+    ]);
+    if (pecuaristas > 0 || negocios > 0) {
       throw new ConflictException(
-        `Este usuário é responsável por ${negocios} ${negocios === 1 ? 'negócio' : 'negócios'}. ` +
-          'Troque o responsável desses negócios antes de excluí-lo.',
+        mensagemUsuarioResponsavel(pecuaristas, negocios),
       );
     }
     try {
@@ -146,4 +147,23 @@ export class UsuariosService {
     }
     handlePrismaError(error);
   }
+}
+
+/** 409 ao excluir um usuário que ainda é responsável por pecuaristas e/ou negócios. */
+export function mensagemUsuarioResponsavel(
+  pecuaristas: number,
+  negocios: number,
+) {
+  const partes = [
+    pecuaristas > 0
+      ? `${pecuaristas} ${pecuaristas === 1 ? 'pecuarista' : 'pecuaristas'}`
+      : null,
+    negocios > 0
+      ? `${negocios} ${negocios === 1 ? 'negócio' : 'negócios'}`
+      : null,
+  ].filter(Boolean);
+  return (
+    `Este usuário é responsável por ${partes.join(' e ')}. ` +
+    'Reatribua antes de excluir (pecuaristas podem passar para "Todos").'
+  );
 }

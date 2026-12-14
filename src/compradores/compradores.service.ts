@@ -8,6 +8,8 @@ import {
   pecuaristaUnificado,
   type CompradorUnificado,
 } from '../negocios/comprador.util';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import { filtroPecuaristasVisiveis } from '../pecuaristas/pecuaristas-visibilidade';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCompradorDto } from './dto/create-comprador.dto';
 import { UpdateCompradorDto } from './dto/update-comprador.dto';
@@ -32,9 +34,11 @@ export class CompradoresService {
 
   /**
    * Frigoríficos e pecuaristas que podem ser o comprador de um negócio, no formato
-   * unificado, em ordem alfabética. `busca` procura no nome e no documento.
+   * unificado, em ordem alfabética. `busca` procura no nome e no documento. Os pecuaristas
+   * seguem a visibilidade do usuário (Normal: "Todos" e os seus).
    */
   async opcoes(
+    usuario: Pick<AuthenticatedUser, 'id' | 'nivel_acesso'>,
     busca?: string,
     limite = 200,
     pagina = 1,
@@ -49,9 +53,14 @@ export class CompradoresService {
         where: termo ? { OR: [contem('nome_empresa'), contem('cnpj')] } : {},
       }),
       this.prisma.pecuarista.findMany({
-        where: termo
-          ? { OR: [contem('nome_pecuarista'), contem('cpf_cnpj')] }
-          : {},
+        where: {
+          AND: [
+            filtroPecuaristasVisiveis(usuario),
+            termo
+              ? { OR: [contem('nome_pecuarista'), contem('cpf_cnpj')] }
+              : {},
+          ],
+        },
         include: {
           pecuarista_fazenda: {
             take: 1,

@@ -4,11 +4,13 @@ import {
   ArrayMinSize,
   IsArray,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   MaxLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { CpfCnpj } from '../../common/documentos.util';
@@ -71,6 +73,20 @@ export class CreatePecuaristaDto {
   /** Independente de banco/agência/conta. */
   @DadoBancarioOpcional(50)
   chave_pix?: string | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description:
+      'Usuário a quem o pecuarista é direcionado; `null` = "Todos" (todos os usuários o ' +
+      'enxergam). Usuário Normal só enxerga os pecuaristas "Todos" e aqueles em que é o ' +
+      'responsável. Só o Admin define: enviado por um Normal, é ignorado (na criação, o ' +
+      'responsável passa a ser ele mesmo). Padrão na criação pelo Admin: null (Todos).',
+  })
+  @IsOptional()
+  @ValidateIf((o: CreatePecuaristaDto) => o.responsavel_id !== null)
+  @IsInt()
+  responsavel_id?: number | null;
 
   @ApiProperty({
     type: [FazendaDoPecuaristaDto],

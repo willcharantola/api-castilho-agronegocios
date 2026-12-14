@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateNegocioDto } from './dto/create-negocio.dto';
@@ -647,5 +647,49 @@ describe('NegociosService.update — troca do modo da comissão', () => {
       porcentagem_comissao: 1.5,
     });
     expect(gravado()).toMatchObject({ porcentagem_comissao: 1.5 });
+  });
+});
+
+describe('NegociosService.garantirPecuaristasVisiveis', () => {
+  const ADMIN_U = { id: 1, empresa_id: 1, email: 'a', nivel_acesso: 'Admin' };
+  const NORMAL_U = { id: 9, empresa_id: 1, email: 'n', nivel_acesso: 'Normal' };
+
+  function servicoCom(visiveis: number) {
+    const count = jest.fn().mockResolvedValue(visiveis);
+    const servico = new NegociosService({
+      pecuarista: { count },
+    } as unknown as PrismaService);
+    return { servico, count };
+  }
+
+  it('Admin não tem restrição', async () => {
+    const { servico, count } = servicoCom(0);
+    await expect(
+      servico.garantirPecuaristasVisiveis(ADMIN_U, [3]),
+    ).resolves.toBeUndefined();
+    expect(count).not.toHaveBeenCalled();
+  });
+
+  it('Normal: todos visíveis passa; algum oculto → 404', async () => {
+    const ok = servicoCom(2);
+    await expect(
+      ok.servico.garantirPecuaristasVisiveis(NORMAL_U, [3, 4, undefined]),
+    ).resolves.toBeUndefined();
+    expect(ok.count).toHaveBeenCalledWith({
+      where: {
+        pecuarista_id: { in: [3, 4] },
+        OR: [{ responsavel_id: null }, { responsavel_id: 9 }],
+      },
+    });
+    const oculto = servicoCom(1);
+    await expect(
+      oculto.servico.garantirPecuaristasVisiveis(NORMAL_U, [3, 4]),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('nada a conferir → não consulta', async () => {
+    const { servico, count } = servicoCom(0);
+    await servico.garantirPecuaristasVisiveis(NORMAL_U, [undefined, null]);
+    expect(count).not.toHaveBeenCalled();
   });
 });

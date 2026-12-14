@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import { ehAdmin } from '../auth/permissoes.util';
 import { impedirExclusaoComNegocios } from '../common/exclusao.util';
 import { criarIdempotente } from '../common/idempotencia.util';
 import { handlePrismaError } from '../common/prisma-error.util';
@@ -13,10 +15,23 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreatePecuaristaDto } from './dto/create-pecuarista.dto';
 import { FazendaDoPecuaristaDto } from './dto/fazenda-do-pecuarista.dto';
 import { UpdatePecuaristaDto } from './dto/update-pecuarista.dto';
+import {
+  apresentarPecuarista,
+  filtroFazendasVisiveis,
+  filtroPecuaristasVisiveis,
+  MENSAGEM_PECUARISTA_NAO_ENCONTRADO,
+  SELECT_RESPONSAVEL,
+} from './pecuaristas-visibilidade';
 
 const INCLUDE_FAZENDAS = {
   pecuarista_fazenda: { include: { fazenda: true } },
+  responsavel: SELECT_RESPONSAVEL,
 } as const;
+
+type Usuario = Pick<AuthenticatedUser, 'id' | 'empresa_id' | 'nivel_acesso'>;
+
+export const MENSAGEM_RESPONSAVEL_PECUARISTA_INVALIDO =
+  'Usuário responsável inválido: escolha um usuário da empresa ou "Todos"';
 
 /** `{ fazenda_id }` não pode vir junto com dados de fazenda nova. */
 function validarItemFazenda(item: FazendaDoPecuaristaDto) {
@@ -67,10 +82,15 @@ export class PecuaristasService {
    * nada. Idempotente pelo uuid_origem do pecuarista (e de cada fazenda nova), para o
    * reenvio da fila offline não duplicar o cadastro.
    */
-  async create(dto: CreatePecuaristaDto) {
-    const { fazendas, ...dados } = dto;
+  async create(dto: CreatePecuaristaDto, usuario: Usuario) {
+    const { fazendas, responsavel_id: responsavelEnviado, ...dados } = dto;
     validarDadosBancarios(dados);
     fazendas.forEach(validarItemFazenda);
+    // Admin: o informado, ou "Todos" (null). Normal: o campo é ignorado e o responsável é ele.
+    const responsavelId = ehAdmin(usuario)
+      ? (responsavelEnviado ?? null)
+      : usuario.id;
+    await this.garantirResponsavel(responsavelId, usuario);
     const { registro } = await criarIdempotente(
       dto.uuid_origem,
       (uuid_origem) =>
@@ -80,34 +100,68 @@ export class PecuaristasService {
         }),
       () =>
         this.prisma.$transaction(async (tx) => {
-          const pecuarista = await tx.pecuarista.create({ data: dados });
-          await this.vincularFazendas(tx, pecuarista.pecuarista_id, fazendas);
+          const pecuarista = await tx.pecuarista.create({
+            data: { ...dados, responsavel_id: responsavelId },
+          });
+          await this.vincularFazendas(
+            tx,
+            pecuarista.pecuarista_id,
+            fazendas,
+            usuario,
+          );
           return tx.pecuarista.findUniqueOrThrow({
             where: { pecuarista_id: pecuarista.pecuarista_id },
             include: INCLUDE_FAZENDAS,
           });
         }),
     );
-    return registro;
+    return apresentarPecuarista(registro, usuario);
   }
 
-  findAll() {
-    return this.prisma.pecuarista.findMany({ include: INCLUDE_FAZENDAS });
+  /** Só os pecuaristas visíveis para o usuário (Normal: "Todos" e os seus). */
+  async findAll(usuario: Usuario) {
+    const pecuaristas = await this.prisma.pecuarista.findMany({
+      where: filtroPecuaristasVisiveis(usuario),
+      include: INCLUDE_FAZENDAS,
+    });
+    return pecuaristas.map((p) => apresentarPecuarista(p, usuario));
   }
 
-  async findOne(pecuaristaId: number) {
-    const pecuarista = await this.prisma.pecuarista.findUnique({
-      where: { pecuarista_id: pecuaristaId },
+  async findOne(pecuaristaId: number, usuario: Usuario) {
+    return apresentarPecuarista(
+      await this.pecuaristaVisivel(pecuaristaId, usuario),
+      usuario,
+    );
+  }
+
+  /** Pecuarista visível para o usuário; senão 404 (não revela que existe). */
+  private async pecuaristaVisivel(pecuaristaId: number, usuario: Usuario) {
+    const pecuarista = await this.prisma.pecuarista.findFirst({
+      where: {
+        pecuarista_id: pecuaristaId,
+        ...filtroPecuaristasVisiveis(usuario),
+      },
       include: INCLUDE_FAZENDAS,
     });
     if (!pecuarista) {
-      throw new NotFoundException(`Pecuarista ${pecuaristaId} não encontrado`);
+      throw new NotFoundException(MENSAGEM_PECUARISTA_NAO_ENCONTRADO);
     }
     return pecuarista;
   }
 
-  async update(pecuaristaId: number, dto: UpdatePecuaristaDto) {
-    const atual = await this.findOne(pecuaristaId);
+  async update(
+    pecuaristaId: number,
+    dto: UpdatePecuaristaDto,
+    usuario: Usuario,
+  ) {
+    const atual = await this.pecuaristaVisivel(pecuaristaId, usuario);
+    // Só o Admin altera o responsável; enviado por um Normal, é ignorado (fica o gravado).
+    const { responsavel_id: responsavelEnviado, ...demais } = dto;
+    const data: Prisma.pecuaristaUncheckedUpdateInput = { ...demais };
+    if (ehAdmin(usuario) && responsavelEnviado !== undefined) {
+      await this.garantirResponsavel(responsavelEnviado, usuario);
+      data.responsavel_id = responsavelEnviado;
+    }
     // Campo ausente no PATCH mantém o gravado; null apaga.
     const valor = (campo: keyof DadosConta) =>
       dto[campo] !== undefined ? dto[campo] : atual[campo];
@@ -117,18 +171,53 @@ export class PecuaristasService {
       conta: valor('conta'),
     });
     try {
-      return await this.prisma.pecuarista.update({
-        where: { pecuarista_id: pecuaristaId },
-        data: dto,
-        include: INCLUDE_FAZENDAS,
-      });
+      return apresentarPecuarista(
+        await this.prisma.pecuarista.update({
+          where: { pecuarista_id: pecuaristaId },
+          data,
+          include: INCLUDE_FAZENDAS,
+        }),
+        usuario,
+      );
     } catch (error) {
       handlePrismaError(error);
     }
   }
 
-  async remove(pecuaristaId: number) {
-    await this.findOne(pecuaristaId);
+  /**
+   * Define o mesmo responsável (ou "Todos", null) para vários pecuaristas de uma vez, numa
+   * transação. Só Admin. Negócios já criados não mudam.
+   */
+  async definirResponsavel(
+    pecuaristaIds: number[],
+    responsavelId: number | null,
+    usuario: Usuario,
+  ) {
+    await this.garantirResponsavel(responsavelId, usuario);
+    const ids = [...new Set(pecuaristaIds)];
+    const encontrados = await this.prisma.pecuarista.findMany({
+      where: { pecuarista_id: { in: ids } },
+      select: { pecuarista_id: true },
+    });
+    const faltando = ids.filter(
+      (id) => !encontrados.some((p) => p.pecuarista_id === id),
+    );
+    if (faltando.length > 0) {
+      throw new NotFoundException(
+        `Pecuarista(s) não encontrado(s): ${faltando.join(', ')}`,
+      );
+    }
+    const { count } = await this.prisma.$transaction((tx) =>
+      tx.pecuarista.updateMany({
+        where: { pecuarista_id: { in: ids } },
+        data: { responsavel_id: responsavelId },
+      }),
+    );
+    return { atualizados: count };
+  }
+
+  async remove(pecuaristaId: number, usuario: Usuario) {
+    await this.pecuaristaVisivel(pecuaristaId, usuario);
     await impedirExclusaoComNegocios(
       this.prisma,
       // Como vendedor ou como comprador.
@@ -153,21 +242,29 @@ export class PecuaristasService {
   }
 
   /** Cria uma fazenda nova e a vincula, ou vincula uma existente (`{ fazenda_id }`). */
-  async associarFazenda(pecuaristaId: number, item: FazendaDoPecuaristaDto) {
+  async associarFazenda(
+    pecuaristaId: number,
+    item: FazendaDoPecuaristaDto,
+    usuario: Usuario,
+  ) {
     validarItemFazenda(item);
-    await this.findOne(pecuaristaId);
+    await this.pecuaristaVisivel(pecuaristaId, usuario);
     try {
       await this.prisma.$transaction((tx) =>
-        this.vincularFazendas(tx, pecuaristaId, [item]),
+        this.vincularFazendas(tx, pecuaristaId, [item], usuario),
       );
     } catch (error) {
       handlePrismaError(error);
     }
-    return this.findOne(pecuaristaId);
+    return this.findOne(pecuaristaId, usuario);
   }
 
-  async desassociarFazenda(pecuaristaId: number, fazendaId: number) {
-    await this.findOne(pecuaristaId);
+  async desassociarFazenda(
+    pecuaristaId: number,
+    fazendaId: number,
+    usuario: Usuario,
+  ) {
+    await this.pecuaristaVisivel(pecuaristaId, usuario);
     // A FK composta negocio → vendedor_fazenda recusaria a exclusão; a checagem aqui dá
     // uma mensagem clara.
     const negocios = await this.prisma.negocio.count({
@@ -190,21 +287,46 @@ export class PecuaristasService {
     } catch (error) {
       handlePrismaError(error);
     }
-    return this.findOne(pecuaristaId);
+    return this.findOne(pecuaristaId, usuario);
   }
 
-  /** Cria as fazendas novas e grava os vínculos; vínculo já existente é ignorado. */
+  /**
+   * Responsável de pecuarista: null ("Todos") ou um usuário da mesma empresa de quem grava.
+   */
+  private async garantirResponsavel(
+    responsavelId: number | null,
+    usuario: Usuario,
+  ) {
+    if (responsavelId === null) return;
+    const responsavel = await this.prisma.usuario.findUnique({
+      where: { usuario_id: responsavelId },
+      select: { empresa_id: true },
+    });
+    if (!responsavel || responsavel.empresa_id !== usuario.empresa_id) {
+      throw new BadRequestException(MENSAGEM_RESPONSAVEL_PECUARISTA_INVALIDO);
+    }
+  }
+
+  /**
+   * Cria as fazendas novas e grava os vínculos; vínculo já existente é ignorado. Uma fazenda
+   * já cadastrada (`{ fazenda_id }`) precisa ser visível para quem vincula (Normal: ligada a
+   * um pecuarista que ele enxerga), senão 404 como se não existisse.
+   */
   private async vincularFazendas(
     tx: Prisma.TransactionClient,
     pecuaristaId: number,
     itens: FazendaDoPecuaristaDto[],
+    usuario: Usuario,
   ) {
     const existentes = itens
       .map((item) => item.fazenda_id)
       .filter((id): id is number => id !== undefined);
     if (existentes.length > 0) {
       const encontradas = await tx.fazenda.findMany({
-        where: { fazenda_id: { in: existentes } },
+        where: {
+          fazenda_id: { in: existentes },
+          ...filtroFazendasVisiveis(usuario),
+        },
         select: { fazenda_id: true },
       });
       const faltando = existentes.filter(

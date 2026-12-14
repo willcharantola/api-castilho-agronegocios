@@ -22,6 +22,7 @@ import { FUSO_HEADER } from '../common/time.util';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import { apresentarPecuarista } from '../pecuaristas/pecuaristas-visibilidade';
 import {
   ehAdmin,
   ocultarCamposDeComissao,
@@ -65,10 +66,15 @@ function apresentar<
       responsavel?: ResponsavelGravado | null;
     },
 >(negocio: T, user: AuthenticatedUser) {
-  return ocultarCamposDeComissao(
+  const apresentado = ocultarCamposDeComissao(
     comResponsavel(comCompradorUnificado(comModoComissao(negocio))),
     user,
   );
+  // O Normal não recebe o responsável do pecuarista (só o Admin o vê).
+  const pecuarista = (apresentado as { pecuarista?: object | null }).pecuarista;
+  return pecuarista
+    ? { ...apresentado, pecuarista: apresentarPecuarista(pecuarista, user) }
+    : apresentado;
 }
 
 // Acesso por perfil (instrucoes-acesso-usuario.md):
@@ -96,6 +102,11 @@ export class NegociosController {
     @Body() dto: CreateNegocioDto,
   ) {
     const dados = semCamposDeComissao(semCamposDeAcesso(dto, user), user);
+    // Normal: vendedor e comprador pecuarista precisam ser visíveis para ele (senão 404).
+    await this.negociosService.garantirPecuaristasVisiveis(user, [
+      dto.pecuarista_id,
+      dto.comprador?.tipo === 'pecuarista' ? dto.comprador.id : undefined,
+    ]);
     const negocio = await this.negociosService.create(
       ehAdmin(user) ? dados : { ...dados, status_visualizacao: STATUS_PUBLICO },
       user.id,
@@ -189,7 +200,15 @@ export class NegociosController {
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateNegocioDto,
   ) {
-    await this.negociosService.negocioAcessivel(id, user);
+    const atual = await this.negociosService.negocioAcessivel(id, user);
+    // Só o que muda é conferido: o pecuarista já gravado continua valendo para o negócio.
+    await this.negociosService.garantirPecuaristasVisiveis(user, [
+      dto.pecuarista_id !== atual.pecuarista_id ? dto.pecuarista_id : undefined,
+      dto.comprador?.tipo === 'pecuarista' &&
+      dto.comprador.id !== atual.comprador_pecuarista_id
+        ? dto.comprador.id
+        : undefined,
+    ]);
     const negocio = await this.negociosService.update(
       id,
       semCamposDeComissao(semCamposDeAcesso(dto, user), user),

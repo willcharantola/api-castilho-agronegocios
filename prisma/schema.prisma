@@ -98,15 +98,17 @@ model empresa {
 }
 
 model usuario {
-  usuario_id           Int       @id @default(autoincrement())
-  empresa_id           Int
-  nome                 String    @db.VarChar(50)
-  sobrenome            String    @db.VarChar(50)
-  nivel_acesso         String    @db.VarChar(10)
-  email                String    @unique @db.VarChar(254)
-  senha                String    @db.VarChar(255)
-  empresa              empresa   @relation(fields: [empresa_id], references: [empresa_id], onDelete: NoAction, onUpdate: NoAction)
-  negocios_responsavel negocio[] @relation("negocio_responsavel")
+  usuario_id              Int          @id @default(autoincrement())
+  empresa_id              Int
+  nome                    String       @db.VarChar(50)
+  sobrenome               String       @db.VarChar(50)
+  nivel_acesso            String       @db.VarChar(10)
+  email                   String       @unique @db.VarChar(254)
+  senha                   String       @db.VarChar(255)
+  empresa                 empresa      @relation(fields: [empresa_id], references: [empresa_id], onDelete: NoAction, onUpdate: NoAction)
+  negocios_responsavel    negocio[]    @relation("negocio_responsavel")
+  /// Pecuaristas direcionados a este usuário (vendedor.responsavel_id).
+  pecuaristas_responsavel pecuarista[] @relation("pecuarista_responsavel")
 
   @@map("usuario")
 }
@@ -141,11 +143,16 @@ model pecuarista {
   conta              String?              @db.VarChar(20)
   chave_pix          String?              @db.VarChar(50)
   uuid_origem        String?              @unique @db.Uuid
+  /// Usuário a quem o pecuarista está direcionado; NULL = "Todos" (2026-12-14). Usuário
+  /// Normal só enxerga os pecuaristas "Todos" e os seus; Admin enxerga todos.
+  responsavel_id     Int?
+  responsavel        usuario?             @relation("pecuarista_responsavel", fields: [responsavel_id], references: [usuario_id], onDelete: NoAction, onUpdate: NoAction)
   negocio            negocio[]            @relation("negocio_vendedor")
   /// Negócios em que o pecuarista é o comprador.
   compras            negocio[]            @relation("negocio_comprador_pecuarista")
   pecuarista_fazenda pecuarista_fazenda[]
 
+  @@index([responsavel_id], map: "idx_vendedor_responsavel")
   @@map("vendedor")
 }
 

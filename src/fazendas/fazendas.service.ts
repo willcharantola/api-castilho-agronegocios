@@ -4,6 +4,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import {
+  apresentarPecuarista,
+  filtroFazendasVisiveis,
+  filtroPecuaristasVisiveis,
+} from '../pecuaristas/pecuaristas-visibilidade';
 import { impedirExclusaoComNegocios } from '../common/exclusao.util';
 import { comInscricaoEstadualParaAtualizar } from '../common/inscricao-estadual.util';
 import { criarIdempotente } from '../common/idempotencia.util';
@@ -55,14 +61,46 @@ export class FazendasService {
     return tx.fazenda.create({ data: dto });
   }
 
-  findAll() {
-    return this.prisma.fazenda.findMany();
+  /** Admin: todas. Normal: só as ligadas a pelo menos um pecuarista que ele enxerga. */
+  findAll(usuario: Pick<AuthenticatedUser, 'id' | 'nivel_acesso'>) {
+    return this.prisma.fazenda.findMany({
+      where: filtroFazendasVisiveis(usuario),
+    });
   }
 
-  async findOne(fazendaId: number) {
+  /**
+   * Fazenda visível para o usuário (senão 404), com os pecuaristas vinculados que ele
+   * enxerga (sem o responsável, para o Normal).
+   */
+  async findOne(
+    fazendaId: number,
+    usuario: Pick<AuthenticatedUser, 'id' | 'nivel_acesso'>,
+  ) {
+    const fazenda = await this.prisma.fazenda.findFirst({
+      where: { fazenda_id: fazendaId, ...filtroFazendasVisiveis(usuario) },
+      include: {
+        pecuarista_fazenda: {
+          where: { pecuarista: filtroPecuaristasVisiveis(usuario) },
+          include: { pecuarista: true },
+        },
+      },
+    });
+    if (!fazenda) {
+      throw new NotFoundException(`Fazenda ${fazendaId} não encontrada`);
+    }
+    return {
+      ...fazenda,
+      pecuarista_fazenda: fazenda.pecuarista_fazenda.map((v) => ({
+        ...v,
+        pecuarista: apresentarPecuarista(v.pecuarista, usuario),
+      })),
+    };
+  }
+
+  /** Existência da fazenda (rotas só de Admin). */
+  private async garantirExiste(fazendaId: number) {
     const fazenda = await this.prisma.fazenda.findUnique({
       where: { fazenda_id: fazendaId },
-      include: { pecuarista_fazenda: { include: { pecuarista: true } } },
     });
     if (!fazenda) {
       throw new NotFoundException(`Fazenda ${fazendaId} não encontrada`);
@@ -72,7 +110,7 @@ export class FazendasService {
 
   async update(fazendaId: number, dto: UpdateFazendaDto) {
     this.validarMarcaUrl(dto.marca_url);
-    const atual = await this.findOne(fazendaId);
+    const atual = await this.garantirExiste(fazendaId);
     // IE antiga fora do padrão reenviada sem alteração não bloqueia a edição.
     const data = comInscricaoEstadualParaAtualizar(
       dto,
@@ -90,7 +128,7 @@ export class FazendasService {
   }
 
   async remove(fazendaId: number) {
-    await this.findOne(fazendaId);
+    await this.garantirExiste(fazendaId);
     await impedirExclusaoComNegocios(
       this.prisma,
       { fazenda_id: fazendaId },

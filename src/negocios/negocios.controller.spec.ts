@@ -35,6 +35,7 @@ function criarController() {
     update: jest.fn().mockResolvedValue({ ...NEGOCIO }),
     concluir: jest.fn().mockResolvedValue({ ...NEGOCIO }),
     negocioAcessivel: jest.fn().mockResolvedValue({}),
+    garantirPecuaristasVisiveis: jest.fn().mockResolvedValue(undefined),
     resumo: jest.fn().mockResolvedValue({}),
   };
   return {
@@ -211,5 +212,69 @@ describe('comCompradorUnificado', () => {
       inscricao_estadual: null,
     });
     expect(pecuarista).not.toHaveProperty('comprador_pecuarista');
+  });
+});
+
+describe('NegociosController — visibilidade do pecuarista', () => {
+  const service = {
+    create: jest.fn().mockResolvedValue({
+      ...NEGOCIO,
+      pecuarista: { pecuarista_id: 3, responsavel_id: 1 },
+    }),
+    update: jest.fn().mockResolvedValue({ ...NEGOCIO }),
+    negocioAcessivel: jest.fn().mockResolvedValue({
+      pecuarista_id: 3,
+      comprador_pecuarista_id: 4,
+    }),
+    garantirPecuaristasVisiveis: jest.fn().mockResolvedValue(undefined),
+  };
+  const controller = new NegociosController(
+    service as unknown as NegociosService,
+  );
+
+  it('na criação confere o vendedor e o comprador pecuarista', async () => {
+    const criado = await controller.create(NORMAL, {
+      pecuarista_id: 3,
+      comprador: { tipo: 'pecuarista', id: 4 },
+    } as CreateNegocioDto);
+    expect(service.garantirPecuaristasVisiveis).toHaveBeenLastCalledWith(
+      NORMAL,
+      [3, 4],
+    );
+    // O Normal não recebe o responsável do pecuarista.
+    expect((criado as { pecuarista?: unknown }).pecuarista).toEqual({
+      pecuarista_id: 3,
+    });
+  });
+
+  it('pecuarista recusado → nada é gravado', async () => {
+    service.garantirPecuaristasVisiveis.mockRejectedValueOnce(new Error('404'));
+    service.create.mockClear();
+    await expect(
+      controller.create(NORMAL, {
+        pecuarista_id: 3,
+        comprador: { tipo: 'frigorifico', id: 1 },
+      } as CreateNegocioDto),
+    ).rejects.toThrow('404');
+    expect(service.create).not.toHaveBeenCalled();
+  });
+
+  it('na edição confere só o que muda', async () => {
+    await controller.update(NORMAL, 7, {
+      pecuarista_id: 3,
+      comprador: { tipo: 'pecuarista', id: 4 },
+    });
+    expect(service.garantirPecuaristasVisiveis).toHaveBeenLastCalledWith(
+      NORMAL,
+      [undefined, undefined],
+    );
+    await controller.update(NORMAL, 7, {
+      pecuarista_id: 5,
+      comprador: { tipo: 'pecuarista', id: 6 },
+    });
+    expect(service.garantirPecuaristasVisiveis).toHaveBeenLastCalledWith(
+      NORMAL,
+      [5, 6],
+    );
   });
 });
