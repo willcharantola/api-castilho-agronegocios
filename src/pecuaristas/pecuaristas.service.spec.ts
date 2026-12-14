@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { FazendasService } from '../fazendas/fazendas.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { UploadsService } from '../uploads/uploads.service';
@@ -28,6 +32,9 @@ const DTO = {
   ],
 } as CreatePecuaristaDto;
 
+const ADMIN = { id: 1, empresa_id: 1, email: 'a@x', nivel_acesso: 'Admin' };
+const NORMAL = { id: 9, empresa_id: 1, email: 'n@x', nivel_acesso: 'Normal' };
+
 function criarServico(pecuaristaJaExiste = false) {
   // `tx` é o cliente da transação: tudo do cadastro precisa passar por ele.
   const tx = {
@@ -47,7 +54,11 @@ function criarServico(pecuaristaJaExiste = false) {
       findUnique: jest
         .fn()
         .mockResolvedValue(pecuaristaJaExiste ? { pecuarista_id: 5 } : null),
+      findMany: jest.fn().mockResolvedValue([]),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({ pecuarista_id: 5 }),
     },
+    usuario: { findUnique: jest.fn().mockResolvedValue({ empresa_id: 1 }) },
     negocio: { count: jest.fn().mockResolvedValue(2) },
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
   };
@@ -69,7 +80,7 @@ function criarServico(pecuaristaJaExiste = false) {
 describe('PecuaristasService', () => {
   it('cria pecuarista, fazenda nova e vínculos na mesma transação', async () => {
     const { tx, prisma, servico } = criarServico();
-    await servico.create(DTO);
+    await servico.create(DTO, ADMIN);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.pecuarista.create).toHaveBeenCalledTimes(1);
     expect(tx.fazenda.create).toHaveBeenCalledTimes(1);
@@ -84,7 +95,9 @@ describe('PecuaristasService', () => {
 
   it('reenvio com o mesmo uuid_origem não duplica', async () => {
     const { tx, prisma, servico } = criarServico(true);
-    await expect(servico.create(DTO)).resolves.toEqual({ pecuarista_id: 5 });
+    await expect(servico.create(DTO, ADMIN)).resolves.toEqual({
+      pecuarista_id: 5,
+    });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(tx.pecuarista.create).not.toHaveBeenCalled();
   });
@@ -92,24 +105,22 @@ describe('PecuaristasService', () => {
   it('falha em um passo propaga o erro (a transação desfaz tudo)', async () => {
     const { tx, servico } = criarServico();
     tx.pecuarista_fazenda.createMany.mockRejectedValue(new Error('falhou'));
-    await expect(servico.create(DTO)).rejects.toThrow('falhou');
+    await expect(servico.create(DTO, ADMIN)).rejects.toThrow('falhou');
   });
 
   it('fazenda nova reenviada (mesmo uuid_origem) é reaproveitada', async () => {
     const { tx, servico } = criarServico();
     tx.fazenda.findUnique.mockResolvedValue({ fazenda_id: 8 });
-    await servico.create(DTO);
+    await servico.create(DTO, ADMIN);
     expect(tx.fazenda.create).not.toHaveBeenCalled();
   });
 
   it('desvincular com negócios usando o par → 409', async () => {
-    const { servico } = criarServico(true);
-    jest
-      .spyOn(servico, 'findOne')
-      .mockResolvedValue({} as Awaited<ReturnType<typeof servico.findOne>>);
-    await expect(servico.desassociarFazenda(5, 7)).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    const { prisma, servico } = criarServico(true);
+    prisma.pecuarista.findFirst.mockResolvedValue({ pecuarista_id: 5 });
+    await expect(
+      servico.desassociarFazenda(5, 7, ADMIN),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });
 
@@ -130,37 +141,154 @@ describe('dados bancários (banco, agência e conta juntos ou nenhum)', () => {
   it('cadastro sem conta (só Pix) passa; conta pela metade → 400 antes de gravar', async () => {
     const { prisma, servico } = criarServico();
     const semConta = { ...DTO, banco: null, agencia: null, conta: null };
-    await expect(servico.create(semConta)).resolves.toBeDefined();
+    await expect(servico.create(semConta, ADMIN)).resolves.toBeDefined();
 
     const metade = { ...DTO, conta: null };
-    await expect(servico.create(metade)).rejects.toBeInstanceOf(
+    await expect(servico.create(metade, ADMIN)).rejects.toBeInstanceOf(
       BadRequestException,
     );
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   it('edição considera o que já está gravado', async () => {
-    const { servico } = criarServico();
+    const { prisma, servico } = criarServico();
     const gravado = { pecuarista_id: 5, banco: 'BB', agencia: '1', conta: '2' };
-    jest
-      .spyOn(servico, 'findOne')
-      .mockResolvedValue(
-        gravado as unknown as Awaited<ReturnType<typeof servico.findOne>>,
-      );
-    const update = jest.fn().mockResolvedValue(gravado);
-    (
-      servico as unknown as { prisma: { pecuarista: object } }
-    ).prisma.pecuarista = { update };
+    prisma.pecuarista.findFirst.mockResolvedValue(gravado);
+    const update = prisma.pecuarista.update.mockResolvedValue(gravado);
 
     // Apagar só a conta deixaria banco e agência sozinhos.
-    await expect(servico.update(5, { conta: null })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(
+      servico.update(5, { conta: null }, ADMIN),
+    ).rejects.toBeInstanceOf(BadRequestException);
     // Apagar os três, ou mudar só o Pix, passa.
     await expect(
-      servico.update(5, { banco: null, agencia: null, conta: null }),
+      servico.update(5, { banco: null, agencia: null, conta: null }, ADMIN),
     ).resolves.toBeDefined();
-    await expect(servico.update(5, { chave_pix: null })).resolves.toBeDefined();
+    await expect(
+      servico.update(5, { chave_pix: null }, ADMIN),
+    ).resolves.toBeDefined();
     expect(update).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('responsável pelo pecuarista e visibilidade', () => {
+  const VISIVEL_NORMAL = {
+    OR: [{ responsavel_id: null }, { responsavel_id: NORMAL.id }],
+  };
+
+  it('Admin cria sem responsável → "Todos" (null)', async () => {
+    const { tx, servico } = criarServico();
+    await servico.create(DTO, ADMIN);
+    expect(tx.pecuarista.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ responsavel_id: null }),
+    });
+  });
+
+  it('Admin define o responsável; usuário de outra empresa → 400', async () => {
+    const { tx, prisma, servico } = criarServico();
+    await servico.create({ ...DTO, responsavel_id: 9 }, ADMIN);
+    expect(tx.pecuarista.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ responsavel_id: 9 }),
+    });
+    prisma.usuario.findUnique.mockResolvedValue({ empresa_id: 2 });
+    await expect(
+      servico.create({ ...DTO, responsavel_id: 9 }, ADMIN),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('Normal cria: o responsável enviado é ignorado e vira ele mesmo', async () => {
+    const { tx, servico } = criarServico();
+    tx.pecuarista.findUniqueOrThrow.mockResolvedValue({
+      pecuarista_id: 5,
+      responsavel_id: NORMAL.id,
+      responsavel: { usuario_id: NORMAL.id },
+    });
+    const criado = await servico.create(
+      { ...DTO, responsavel_id: null },
+      NORMAL,
+    );
+    expect(tx.pecuarista.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ responsavel_id: NORMAL.id }),
+    });
+    // O Normal não recebe o responsável.
+    expect(criado).toEqual({ pecuarista_id: 5 });
+  });
+
+  it('Normal só vincula fazenda existente que enxerga (senão 404)', async () => {
+    const { tx, servico } = criarServico();
+    tx.fazenda.findMany.mockResolvedValue([]);
+    await expect(servico.create(DTO, NORMAL)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(tx.fazenda.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          pecuarista_fazenda: { some: { pecuarista: VISIVEL_NORMAL } },
+        }),
+      }),
+    );
+  });
+
+  it('listagem filtra para o Normal e não para o Admin', async () => {
+    const { prisma, servico } = criarServico();
+    await servico.findAll(NORMAL);
+    expect(prisma.pecuarista.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: VISIVEL_NORMAL }),
+    );
+    await servico.findAll(ADMIN);
+    expect(prisma.pecuarista.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: {} }),
+    );
+  });
+
+  it('por id, pecuarista não visível → 404', async () => {
+    const { prisma, servico } = criarServico();
+    await expect(servico.findOne(5, NORMAL)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(prisma.pecuarista.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { pecuarista_id: 5, ...VISIVEL_NORMAL },
+      }),
+    );
+  });
+
+  it('Admin recebe o responsável; Normal não', async () => {
+    const { prisma, servico } = criarServico();
+    const gravado = {
+      pecuarista_id: 5,
+      responsavel_id: 9,
+      responsavel: { usuario_id: 9, nome: 'X', sobrenome: 'Y' },
+    };
+    prisma.pecuarista.findFirst.mockResolvedValue(gravado);
+    await expect(servico.findOne(5, ADMIN)).resolves.toEqual(gravado);
+    await expect(servico.findOne(5, NORMAL)).resolves.toEqual({
+      pecuarista_id: 5,
+    });
+  });
+
+  it('edição: só o Admin troca o responsável (null = Todos)', async () => {
+    const { prisma, servico } = criarServico();
+    prisma.pecuarista.findFirst.mockResolvedValue({ pecuarista_id: 5 });
+    await servico.update(5, { responsavel_id: null }, ADMIN);
+    expect(prisma.pecuarista.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { responsavel_id: null } }),
+    );
+    await servico.update(
+      5,
+      { nome_pecuarista: 'Novo', responsavel_id: 3 },
+      NORMAL,
+    );
+    expect(prisma.pecuarista.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { nome_pecuarista: 'Novo' } }),
+    );
+  });
+
+  it('definir responsável em lote: um pecuarista inexistente → 404', async () => {
+    const { prisma, servico } = criarServico();
+    prisma.pecuarista.findMany.mockResolvedValue([{ pecuarista_id: 1 }]);
+    await expect(
+      servico.definirResponsavel([1, 2], null, ADMIN),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

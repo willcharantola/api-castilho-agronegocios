@@ -15,7 +15,9 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { Roles } from '../auth/decorators/roles.decorator';
+import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { CompradoresService } from './compradores.service';
 import { CreateCompradorDto } from './dto/create-comprador.dto';
 import { OpcoesCompradorQueryDto } from './dto/opcoes-comprador-query.dto';
@@ -50,8 +52,12 @@ export class CompradoresController {
   @ApiQuery({ name: 'limite', required: false, type: Number })
   @ApiQuery({ name: 'pagina', required: false, type: Number })
   @Get('opcoes')
-  opcoes(@Query() query: OpcoesCompradorQueryDto) {
+  opcoes(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: OpcoesCompradorQueryDto,
+  ) {
     return this.compradoresService.opcoes(
+      user,
       query.busca,
       query.limite,
       query.pagina,

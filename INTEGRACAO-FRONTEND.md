@@ -126,7 +126,7 @@ Base URL: `NEXT_PUBLIC_API_URL`. Todos exigem JWT exceto os marcados como **púb
 | Empresas | `GET/POST /empresas`, `GET/PATCH/DELETE /empresas/:id` | — |
 | Usuários | `GET/POST /usuarios`, `GET/PATCH/DELETE /usuarios/:id` | **Exige `nivel_acesso: "Admin"`** em todas as rotas |
 | Fazendas | `GET /fazendas`, `GET/PATCH/DELETE /fazendas/:id` | Fazenda nova nasce dentro de um pecuarista (ver abaixo). `POST /fazendas` continua só para itens antigos da fila offline |
-| Pecuaristas | `GET/POST /pecuaristas`, `GET/PATCH/DELETE /pecuaristas/:id`, `POST /pecuaristas/:id/fazendas`, `DELETE /pecuaristas/:id/fazendas/:fazendaId` | `POST` cria pecuarista + fazendas numa transação. `DELETE` do vínculo responde `409` se houver negócio com o par |
+| Pecuaristas | `GET/POST /pecuaristas`, `PATCH /pecuaristas/responsavel` (Admin, em lote), `GET/PATCH/DELETE /pecuaristas/:id`, `POST /pecuaristas/:id/fazendas`, `DELETE /pecuaristas/:id/fazendas/:fazendaId` | `POST` cria pecuarista + fazendas numa transação. `DELETE` do vínculo responde `409` se houver negócio com o par |
 | Negócios | `GET/POST /negocios`, `GET /negocios/resumo`, `GET/PATCH /negocios/:id`, `PATCH /negocios/:id/concluir`, `DELETE /negocios/:id` | `DELETE` **exige `Admin`** (lotes e gados saem junto). `GET /negocios/:id` inclui os `lotes`, cada um com seus `gados`. `GET /negocios` e `GET /negocios/resumo` aceitam `?fazenda_id=&data_inicio=&data_fim=`. Comissão restrita a Admin (ver "Permissões por perfil") |
 | Lotes | `GET/POST /negocios/:negocioId/lotes`, `GET/PATCH/DELETE /lotes/:id` | `DELETE` responde `409` se o lote tiver cabeças |
 | Gados | `GET/POST /gados`, `GET/PATCH/DELETE /gados/:id` | Cada gado pertence a um `lote_id` (e ao negócio pelo lote) |
@@ -412,3 +412,31 @@ Banco: aplicar `script-migracao-acesso-por-negocio.sql` (colunas `negocio.respon
   - Fora disso: negócio de outro responsável ou 'Privado' → 404; `GET /negocios` (listagem completa), `DELETE /negocios/:id`, `GET /gados` alterar/excluir pecuaristas, fazendas e frigoríficos, desvincular fazenda e cadastrar/alterar/excluir tipos de gado → 403.
 - Excluir um usuário que é responsável por negócios → 409 (trocar o responsável antes).
 - Na fila offline, uma pesagem recusada com 403/404 (responsável trocado ou negócio 'Privado') fica com erro "sem permissão", sem reenvio automático.
+
+## Responsável pelo pecuarista (quem enxerga cada pecuarista)
+
+`vendedor.responsavel_id` (pecuarista): usuário a quem o pecuarista está direcionado; `null` =
+**"Todos"** (padrão dos pecuaristas existentes). Regra única em
+`src/pecuaristas/pecuaristas-visibilidade.ts`:
+
+| Perfil | Vê o pecuarista quando |
+|---|---|
+| Admin | sempre |
+| Normal | `responsavel_id` é `null` ("Todos") ou é ele mesmo |
+
+- `GET /pecuaristas`, `GET /compradores/opcoes` (pecuarista como comprador) e `GET /fazendas`
+  devolvem ao Normal só o que ele enxerga; fazendas = as ligadas a ao menos um pecuarista
+  visível (fazenda sem pecuarista: só Admin). Por id (`GET /pecuaristas/:id`, `GET /fazendas/:id`),
+  o que ele não enxerga responde **404**.
+- `POST /negocios` e `PATCH /negocios/:id` (troca de pecuarista ou de comprador pecuarista)
+  com pecuarista não visível → **404** "Pecuarista não encontrado". Negócios já existentes
+  seguem as regras do próprio negócio (responsável + Público/Privado).
+- `POST /pecuaristas` com `{ fazenda_id }` de fazenda não visível → 404.
+- **Gravação:** `responsavel_id` (número ou `null`) só vale para o Admin (usuário da mesma
+  empresa, senão 400). Enviado por um Normal, é ignorado; o pecuarista que o Normal cadastra
+  fica com ele mesmo como responsável. `PATCH /pecuaristas/responsavel` (Admin)
+  `{ pecuarista_ids: number[], responsavel_id: number | null }` atualiza vários numa transação.
+- **Respostas:** o Admin recebe `responsavel_id` e `responsavel` (`{ usuario_id, nome,
+  sobrenome }` ou `null` = Todos); o Normal não recebe nenhum dos dois (nem dentro do negócio).
+- **Excluir usuário** responsável por pecuaristas ou negócios → **409** com as contagens.
+- Banco: `script-responsavel-pecuarista.sql` (idempotente) antes do deploy.
