@@ -217,6 +217,15 @@ describe('responsável (Externo) e visibilidade do pecuarista', () => {
     expect(prisma.usuario.findUnique).not.toHaveBeenCalled();
   });
 
+  it('Externo cria: o pecuarista fica liberado a ele mesmo', async () => {
+    const { tx, prisma, servico } = criarServico();
+    prisma.usuario.findUnique.mockResolvedValue(EXTERNO_RESP);
+    await servico.create({ ...DTO, responsavel_id: null }, EXTERNO);
+    expect(tx.pecuarista.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ responsavel_id: EXTERNO.id }),
+    });
+  });
+
   it('listagem: Admin e Normal sem filtro; Externo só os seus', async () => {
     const { prisma, servico } = criarServico();
     for (const usuario of [ADMIN, NORMAL]) {

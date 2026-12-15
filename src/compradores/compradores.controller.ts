@@ -16,7 +16,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { PermitirExterno, Roles } from '../auth/decorators/roles.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { CompradoresService } from './compradores.service';
 import { CreateCompradorDto } from './dto/create-comprador.dto';
@@ -36,8 +36,6 @@ export class CompradoresController {
     return this.compradoresService.create(dto);
   }
 
-  // O Externo consulta os frigoríficos (lista e ficha), só leitura.
-  @PermitirExterno()
   @Get()
   findAll() {
     return this.compradoresService.findAll();
@@ -66,7 +64,6 @@ export class CompradoresController {
     );
   }
 
-  @PermitirExterno()
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.compradoresService.findOne(id);

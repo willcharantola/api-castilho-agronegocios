@@ -87,9 +87,12 @@ export class PecuaristasService {
     validarDadosBancarios(dados);
     fazendas.forEach(validarItemFazenda);
     // Admin: o Externo informado, ou Interno (null). Normal: o campo é ignorado (Interno).
+    // Externo: o pecuarista que ele cadastra fica liberado a ele mesmo (senão nem o veria).
     const responsavelId = ehAdmin(usuario)
       ? (responsavelEnviado ?? null)
-      : null;
+      : ehExterno(usuario)
+        ? usuario.id
+        : null;
     await this.garantirResponsavel(responsavelId, usuario);
     const { registro } = await criarIdempotente(
       dto.uuid_origem,

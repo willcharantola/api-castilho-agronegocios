@@ -287,8 +287,8 @@ export class NegociosService {
   /**
    * Pecuaristas (vendedor e/ou comprador) escolhidos para um negócio novo ou trocados num
    * existente precisam ser visíveis para quem grava; senão 404, como se não existissem.
-   * Admin e Normal veem todos; o Externo nem chega aqui (rotas de negócio: 403) — fica como
-   * defesa extra. Os já gravados não são conferidos.
+   * Admin e Normal veem todos; o Externo, só os liberados a ele pelo Admin. Os já gravados
+   * não são conferidos.
    */
   async garantirPecuaristasVisiveis(
     usuario: AuthenticatedUser,
@@ -682,17 +682,17 @@ export class NegociosService {
   }
 
   /**
-   * Responsável válido: usuário existente da mesma empresa do negócio, Normal ou Admin
-   * (o Externo não acessa negócios, então não pode ser responsável por um).
+   * Responsável válido: usuário existente da mesma empresa do negócio (Admin, Normal ou
+   * Externo — o Externo cadastra negócios como o Normal).
    * O banco não tem coluna de usuário ativo: quem sai da empresa é excluído, e a exclusão
    * é recusada enquanto ele for responsável por algum negócio.
    */
   private async garantirResponsavel(usuarioId: number, empresaId: number) {
     const usuario = await this.prisma.usuario.findUnique({
       where: { usuario_id: usuarioId },
-      select: { empresa_id: true, nivel_acesso: true },
+      select: { empresa_id: true },
     });
-    if (!usuario || usuario.empresa_id !== empresaId || ehExterno(usuario)) {
+    if (!usuario || usuario.empresa_id !== empresaId) {
       throw new BadRequestException(MENSAGEM_RESPONSAVEL_INVALIDO);
     }
   }

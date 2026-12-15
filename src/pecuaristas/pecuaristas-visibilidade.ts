@@ -6,7 +6,7 @@ import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.in
 // - Admin e Normal: veem todos (direcionados a Externos ou não).
 // - Externo: só os que têm `responsavel_id` = ele mesmo.
 // Toda consulta de pecuarista passa por aqui. Quem não pode ver recebe 404 (não 403), para não
-// revelar que o pecuarista existe. Checagem explícita do Externo: nunca "não Admin = Normal".
+// revelar que o pecuarista existe. No resto, o Externo segue as regras do Normal.
 
 type Usuario = Pick<AuthenticatedUser, 'id' | 'nivel_acesso'>;
 

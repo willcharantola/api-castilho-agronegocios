@@ -76,12 +76,10 @@ describe('UsuariosService — usuário Externo', () => {
     expect(outro.prisma.pecuarista.count).not.toHaveBeenCalled();
   });
 
-  it('responsável por negócios não vira Externo (409)', async () => {
+  it('responsável por negócios pode virar Externo', async () => {
     const { prisma, servico: s } = servico(0, 4, 'Normal');
-    await expect(
-      s.update(ADMIN, 5, { nivel_acesso: 'Externo' }),
-    ).rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.usuario.update).not.toHaveBeenCalled();
+    await s.update(ADMIN, 5, { nivel_acesso: 'Externo' });
+    expect(prisma.usuario.update).toHaveBeenCalled();
   });
 
   it('Admin → Externo também exige outro administrador', async () => {
@@ -98,7 +96,7 @@ describe('UsuariosService — usuário Externo', () => {
     expect(prisma.usuario.delete).not.toHaveBeenCalled();
   });
 
-  it('listagens: externos só Externo; responsáveis do negócio sem Externo', async () => {
+  it('listagens: externos só Externo; responsáveis do negócio, todos', async () => {
     const { prisma, servico: s } = servico(0, 0);
     await s.externos(ADMIN);
     expect(prisma.usuario.findMany).toHaveBeenLastCalledWith(
@@ -109,7 +107,7 @@ describe('UsuariosService — usuário Externo', () => {
     await s.responsaveis(ADMIN);
     expect(prisma.usuario.findMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        where: { empresa_id: 1, nivel_acesso: { in: ['Admin', 'Normal'] } },
+        where: { empresa_id: 1 },
       }),
     );
   });

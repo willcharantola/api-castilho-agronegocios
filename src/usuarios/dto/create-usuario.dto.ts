@@ -37,8 +37,8 @@ export class CreateUsuarioDto {
   @ApiProperty({
     enum: NIVEIS_ACESSO,
     description:
-      'Externo (ex.: corretor parceiro): só vê, em modo leitura, os pecuaristas direcionados ' +
-      'a ele e as fazendas desses pecuaristas.',
+      'Externo (ex.: corretor parceiro): igual ao Normal, mas só enxerga os pecuaristas ' +
+      'liberados a ele pelo Admin (e as fazendas deles).',
   })
   @IsIn(NIVEIS_ACESSO, {
     message: 'nivel_acesso deve ser Admin, Normal ou Externo',
