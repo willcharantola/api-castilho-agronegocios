@@ -34,6 +34,12 @@ const DTO = {
 
 const ADMIN = { id: 1, empresa_id: 1, email: 'a@x', nivel_acesso: 'Admin' };
 const NORMAL = { id: 9, empresa_id: 1, email: 'n@x', nivel_acesso: 'Normal' };
+const EXTERNO = {
+  id: 10,
+  empresa_id: 1,
+  email: 'e@x',
+  nivel_acesso: 'Externo',
+};
 
 function criarServico(pecuaristaJaExiste = false) {
   // `tx` é o cliente da transação: tudo do cadastro precisa passar por ele.
@@ -171,12 +177,10 @@ describe('dados bancários (banco, agência e conta juntos ou nenhum)', () => {
   });
 });
 
-describe('responsável pelo pecuarista e visibilidade', () => {
-  const VISIVEL_NORMAL = {
-    OR: [{ responsavel_id: null }, { responsavel_id: NORMAL.id }],
-  };
+describe('responsável (Externo) e visibilidade do pecuarista', () => {
+  const EXTERNO_RESP = { empresa_id: 1, nivel_acesso: 'Externo' };
 
-  it('Admin cria sem responsável → "Todos" (null)', async () => {
+  it('Admin cria sem responsável → Interno (null)', async () => {
     const { tx, servico } = criarServico();
     await servico.create(DTO, ADMIN);
     expect(tx.pecuarista.create).toHaveBeenCalledWith({
@@ -184,90 +188,77 @@ describe('responsável pelo pecuarista e visibilidade', () => {
     });
   });
 
-  it('Admin define o responsável; usuário de outra empresa → 400', async () => {
+  it('Admin direciona a um Externo; Admin/Normal ou outra empresa → 400', async () => {
     const { tx, prisma, servico } = criarServico();
-    await servico.create({ ...DTO, responsavel_id: 9 }, ADMIN);
+    prisma.usuario.findUnique.mockResolvedValue(EXTERNO_RESP);
+    await servico.create({ ...DTO, responsavel_id: 10 }, ADMIN);
     expect(tx.pecuarista.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ responsavel_id: 9 }),
+      data: expect.objectContaining({ responsavel_id: 10 }),
     });
-    prisma.usuario.findUnique.mockResolvedValue({ empresa_id: 2 });
-    await expect(
-      servico.create({ ...DTO, responsavel_id: 9 }, ADMIN),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    for (const invalido of [
+      { empresa_id: 1, nivel_acesso: 'Normal' },
+      { empresa_id: 1, nivel_acesso: 'Admin' },
+      { empresa_id: 2, nivel_acesso: 'Externo' },
+      null,
+    ]) {
+      prisma.usuario.findUnique.mockResolvedValue(invalido);
+      await expect(
+        servico.create({ ...DTO, responsavel_id: 10 }, ADMIN),
+      ).rejects.toThrow('O responsável deve ser um usuário Externo');
+    }
   });
 
-  it('Normal cria: o responsável enviado é ignorado e vira ele mesmo', async () => {
-    const { tx, servico } = criarServico();
-    tx.pecuarista.findUniqueOrThrow.mockResolvedValue({
-      pecuarista_id: 5,
-      responsavel_id: NORMAL.id,
-      responsavel: { usuario_id: NORMAL.id },
-    });
-    const criado = await servico.create(
-      { ...DTO, responsavel_id: null },
-      NORMAL,
-    );
+  it('Normal cria: o responsável enviado é ignorado (Interno)', async () => {
+    const { tx, prisma, servico } = criarServico();
+    await servico.create({ ...DTO, responsavel_id: 10 }, NORMAL);
     expect(tx.pecuarista.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ responsavel_id: NORMAL.id }),
+      data: expect.objectContaining({ responsavel_id: null }),
     });
-    // O Normal não recebe o responsável.
-    expect(criado).toEqual({ pecuarista_id: 5 });
+    expect(prisma.usuario.findUnique).not.toHaveBeenCalled();
   });
 
-  it('Normal só vincula fazenda existente que enxerga (senão 404)', async () => {
-    const { tx, servico } = criarServico();
-    tx.fazenda.findMany.mockResolvedValue([]);
-    await expect(servico.create(DTO, NORMAL)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-    expect(tx.fazenda.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          pecuarista_fazenda: { some: { pecuarista: VISIVEL_NORMAL } },
-        }),
-      }),
-    );
-  });
-
-  it('listagem filtra para o Normal e não para o Admin', async () => {
+  it('listagem: Admin e Normal sem filtro; Externo só os seus', async () => {
     const { prisma, servico } = criarServico();
-    await servico.findAll(NORMAL);
+    for (const usuario of [ADMIN, NORMAL]) {
+      await servico.findAll(usuario);
+      expect(prisma.pecuarista.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: {} }),
+      );
+    }
+    await servico.findAll(EXTERNO);
     expect(prisma.pecuarista.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: VISIVEL_NORMAL }),
-    );
-    await servico.findAll(ADMIN);
-    expect(prisma.pecuarista.findMany).toHaveBeenLastCalledWith(
-      expect.objectContaining({ where: {} }),
+      expect.objectContaining({ where: { responsavel_id: EXTERNO.id } }),
     );
   });
 
-  it('por id, pecuarista não visível → 404', async () => {
+  it('por id, pecuarista de outro Externo → 404', async () => {
     const { prisma, servico } = criarServico();
-    await expect(servico.findOne(5, NORMAL)).rejects.toBeInstanceOf(
+    await expect(servico.findOne(5, EXTERNO)).rejects.toBeInstanceOf(
       NotFoundException,
     );
     expect(prisma.pecuarista.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { pecuarista_id: 5, ...VISIVEL_NORMAL },
+        where: { pecuarista_id: 5, responsavel_id: EXTERNO.id },
       }),
     );
   });
 
-  it('Admin recebe o responsável; Normal não', async () => {
+  it('Admin e Normal recebem o responsável; Externo não', async () => {
     const { prisma, servico } = criarServico();
     const gravado = {
       pecuarista_id: 5,
-      responsavel_id: 9,
-      responsavel: { usuario_id: 9, nome: 'X', sobrenome: 'Y' },
+      responsavel_id: EXTERNO.id,
+      responsavel: { usuario_id: EXTERNO.id, nome: 'E', sobrenome: '1' },
     };
     prisma.pecuarista.findFirst.mockResolvedValue(gravado);
     await expect(servico.findOne(5, ADMIN)).resolves.toEqual(gravado);
-    await expect(servico.findOne(5, NORMAL)).resolves.toEqual({
+    await expect(servico.findOne(5, NORMAL)).resolves.toEqual(gravado);
+    await expect(servico.findOne(5, EXTERNO)).resolves.toEqual({
       pecuarista_id: 5,
     });
   });
 
-  it('edição: só o Admin troca o responsável (null = Todos)', async () => {
+  it('edição: só o Admin troca o responsável (null = Interno)', async () => {
     const { prisma, servico } = criarServico();
     prisma.pecuarista.findFirst.mockResolvedValue({ pecuarista_id: 5 });
     await servico.update(5, { responsavel_id: null }, ADMIN);

@@ -241,9 +241,10 @@ describe('NegociosController — visibilidade do pecuarista', () => {
       NORMAL,
       [3, 4],
     );
-    // O Normal não recebe o responsável do pecuarista.
+    // O Normal recebe o responsável do pecuarista (só o Externo não recebe).
     expect((criado as { pecuarista?: unknown }).pecuarista).toEqual({
       pecuarista_id: 3,
+      responsavel_id: 1,
     });
   });
 

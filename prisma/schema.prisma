@@ -13,7 +13,7 @@
 //   - negocio.modalidade: "arroba" | "kg" | "cabeca"
 //   - negocio.porcentagem_comissao: entre 0 e 100
 //   - negocio.tipo_gado: "Gordo" | "Reposicao"
-//   - usuario.nivel_acesso: "Admin" | "Normal"
+//   - usuario.nivel_acesso: "Admin" | "Normal" | "Externo" (usuario_nivel_acesso_ck)
 //   - pecuarista.fisico_juridico: "fisico" | "juridico"
 // 2026-10-04: usuario.primeiro_acesso (NOT NULL DEFAULT TRUE) — fluxo de primeiro acesso.
 // 2026-10-17: fluxo de primeiro acesso removido; usuario.primeiro_acesso saiu do schema (a coluna

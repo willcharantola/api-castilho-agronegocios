@@ -18,9 +18,9 @@ export class DefinirResponsavelDto {
   @ApiProperty({
     type: Number,
     nullable: true,
-    description: 'Usuário da empresa, ou `null` = "Todos".',
+    description: 'Usuário Externo da empresa, ou `null` = Interno.',
   })
-  @IsDefined({ message: 'Informe responsavel_id (ou null para "Todos")' })
+  @IsDefined({ message: 'Informe responsavel_id (ou null para Interno)' })
   @ValidateIf((o: DefinirResponsavelDto) => o.responsavel_id !== null)
   @IsInt()
   responsavel_id: number | null;

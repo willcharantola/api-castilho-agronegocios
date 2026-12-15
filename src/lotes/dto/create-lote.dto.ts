@@ -73,7 +73,8 @@ export class CreateLoteDto {
     maxLength: 30,
     nullable: true,
     example: '8,9 e 10',
-    description: 'Média do carimbo do lote, texto livre. Opcional: vazio vira null.',
+    description:
+      'Média do carimbo do lote, texto livre. Opcional: vazio vira null.',
   })
   @Transform(vazioParaNull)
   @IsOptional()

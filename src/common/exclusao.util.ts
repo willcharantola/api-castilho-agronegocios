@@ -2,7 +2,9 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 type ContadorDeNegocios = {
-  negocio: { count(args: { where: Prisma.negocioWhereInput }): Promise<number> };
+  negocio: {
+    count(args: { where: Prisma.negocioWhereInput }): Promise<number>;
+  };
 };
 
 /**

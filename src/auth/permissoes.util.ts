@@ -3,9 +3,24 @@ import { STATUS_PUBLICO } from '../common/dominio';
 
 /** Perfis do JWT (`nivel_acesso`). */
 export const NIVEL_ADMIN = 'Admin';
+export const NIVEL_NORMAL = 'Normal';
+/**
+ * Usuário externo (ex.: corretor parceiro): só leitura dos pecuaristas direcionados a ele,
+ * das fazendas desses pecuaristas e dos frigoríficos. Todas as outras rotas recusam (403, ver RolesGuard).
+ */
+export const NIVEL_EXTERNO = 'Externo';
+export const NIVEIS_ACESSO = [
+  NIVEL_ADMIN,
+  NIVEL_NORMAL,
+  NIVEL_EXTERNO,
+] as const;
 
 export function ehAdmin(user: Pick<AuthenticatedUser, 'nivel_acesso'>) {
   return user.nivel_acesso === NIVEL_ADMIN;
+}
+
+export function ehExterno(user: Pick<AuthenticatedUser, 'nivel_acesso'>) {
+  return user.nivel_acesso === NIVEL_EXTERNO;
 }
 
 /** Campos de comissão do negócio, que o usuário Normal não vê nem altera. */

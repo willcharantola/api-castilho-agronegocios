@@ -1,12 +1,12 @@
 import type { Prisma } from '@prisma/client';
-import { ehAdmin } from '../auth/permissoes.util';
+import { ehExterno } from '../auth/permissoes.util';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 
-// Regra única de visibilidade do pecuarista (tabela vendedor). `responsavel_id` NULL = "Todos".
-// - Admin: vê todos.
-// - Normal: vê os "Todos" e aqueles em que é o responsável.
+// Regra única de visibilidade do pecuarista (tabela vendedor). `responsavel_id` NULL = Interno.
+// - Admin e Normal: veem todos (direcionados a Externos ou não).
+// - Externo: só os que têm `responsavel_id` = ele mesmo.
 // Toda consulta de pecuarista passa por aqui. Quem não pode ver recebe 404 (não 403), para não
-// revelar que o pecuarista existe. Negócios já existentes seguem as regras do próprio negócio.
+// revelar que o pecuarista existe. Checagem explícita do Externo: nunca "não Admin = Normal".
 
 type Usuario = Pick<AuthenticatedUser, 'id' | 'nivel_acesso'>;
 
@@ -16,8 +16,8 @@ export const MENSAGEM_PECUARISTA_NAO_ENCONTRADO = 'Pecuarista não encontrado';
 export function filtroPecuaristasVisiveis(
   usuario: Usuario,
 ): Prisma.pecuaristaWhereInput {
-  if (ehAdmin(usuario)) return {};
-  return { OR: [{ responsavel_id: null }, { responsavel_id: usuario.id }] };
+  if (ehExterno(usuario)) return { responsavel_id: usuario.id };
+  return {};
 }
 
 /** Para checagens pontuais, com o registro já carregado. */
@@ -25,21 +25,17 @@ export function podeVerPecuarista(
   usuario: Usuario,
   pecuarista: { responsavel_id: number | null },
 ): boolean {
-  return (
-    ehAdmin(usuario) ||
-    pecuarista.responsavel_id === null ||
-    pecuarista.responsavel_id === usuario.id
-  );
+  return !ehExterno(usuario) || pecuarista.responsavel_id === usuario.id;
 }
 
 /**
- * Fazendas visíveis: Admin, todas; Normal, as ligadas a pelo menos um pecuarista visível
- * (fazenda sem pecuarista vinculado: só o Admin).
+ * Fazendas visíveis: Admin e Normal, todas; Externo, as ligadas a pelo menos um pecuarista
+ * dele (fazenda sem pecuarista vinculado: só Admin e Normal).
  */
 export function filtroFazendasVisiveis(
   usuario: Usuario,
 ): Prisma.fazendaWhereInput {
-  if (ehAdmin(usuario)) return {};
+  if (!ehExterno(usuario)) return {};
   return {
     pecuarista_fazenda: {
       some: { pecuarista: filtroPecuaristasVisiveis(usuario) },
@@ -47,20 +43,20 @@ export function filtroFazendasVisiveis(
   };
 }
 
-/** Dados do responsável que vão na resposta do Admin. */
+/** Dados do responsável (Externo) que vão na resposta de Admin e Normal. */
 export const SELECT_RESPONSAVEL = {
   select: { usuario_id: true, nome: true, sobrenome: true },
 } as const;
 
 /**
- * Resposta de pecuarista conforme o perfil: o Admin recebe `responsavel_id` e
- * `responsavel` ({ usuario_id, nome, sobrenome } ou null = Todos); o Normal, nenhum dos dois.
+ * Resposta de pecuarista conforme o perfil: Admin e Normal recebem `responsavel_id` e
+ * `responsavel` ({ usuario_id, nome, sobrenome } ou null = Interno); o Externo, nenhum dos dois.
  */
 export function apresentarPecuarista<T extends object>(
   pecuarista: T,
   usuario: Usuario,
 ): T {
-  if (ehAdmin(usuario)) return pecuarista;
+  if (!ehExterno(usuario)) return pecuarista;
   const {
     responsavel_id: _id,
     responsavel: _responsavel,

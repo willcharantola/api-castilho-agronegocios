@@ -61,7 +61,7 @@ export class FazendasService {
     return tx.fazenda.create({ data: dto });
   }
 
-  /** Admin: todas. Normal: só as ligadas a pelo menos um pecuarista que ele enxerga. */
+  /** Admin e Normal: todas. Externo: só as ligadas a pelo menos um pecuarista dele. */
   findAll(usuario: Pick<AuthenticatedUser, 'id' | 'nivel_acesso'>) {
     return this.prisma.fazenda.findMany({
       where: filtroFazendasVisiveis(usuario),
@@ -70,7 +70,7 @@ export class FazendasService {
 
   /**
    * Fazenda visível para o usuário (senão 404), com os pecuaristas vinculados que ele
-   * enxerga (sem o responsável, para o Normal).
+   * enxerga (sem o responsável, para o Externo).
    */
   async findOne(
     fazendaId: number,

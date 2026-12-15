@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { Roles } from '../auth/decorators/roles.decorator';
+import { PermitirExterno, Roles } from '../auth/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { CreatePecuaristaDto } from './dto/create-pecuarista.dto';
 import { DefinirResponsavelDto } from './dto/definir-responsavel.dto';
@@ -20,18 +20,17 @@ import { PecuaristasService } from './pecuaristas.service';
 
 @ApiTags('pecuaristas')
 @ApiBearerAuth()
-// Visibilidade (pecuaristas-visibilidade.ts): o Normal só enxerga os pecuaristas "Todos"
-// (responsavel_id null) e aqueles em que é o responsável; os demais respondem 404. Consultar
-// e cadastrar: liberado a todos (o Normal cadastra como responsável ele mesmo). Alterar,
-// excluir e definir o responsável: só Admin (Normal → 403).
+// Visibilidade (pecuaristas-visibilidade.ts): Admin e Normal enxergam todos; o Externo só os
+// direcionados a ele (os demais respondem 404) e só consulta (escrita → 403). Cadastrar:
+// Admin e Normal. Alterar, excluir e definir o responsável: só Admin.
 @Controller('pecuaristas')
 export class PecuaristasController {
   constructor(private readonly pecuaristasService: PecuaristasService) {}
 
   @ApiOperation({
     description:
-      'Admin: responsavel_id opcional (null ou ausente = "Todos"). Normal: responsavel_id é ' +
-      'ignorado e o pecuarista é direcionado a ele mesmo.',
+      'Admin: responsavel_id opcional (usuário Externo; null ou ausente = Interno). Normal: ' +
+      'responsavel_id é ignorado (Interno). Externo: 403.',
   })
   @Post()
   create(
@@ -43,9 +42,10 @@ export class PecuaristasController {
 
   @ApiOperation({
     description:
-      'Admin: todos, com responsavel_id e responsavel ({ usuario_id, nome, sobrenome } ou ' +
-      'null = "Todos"). Normal: só os "Todos" e os seus, sem o responsável.',
+      'Admin e Normal: todos, com responsavel_id e responsavel ({ usuario_id, nome, ' +
+      'sobrenome } ou null = Interno). Externo: só os direcionados a ele, sem o responsável.',
   })
+  @PermitirExterno()
   @Get()
   findAll(@CurrentUser() user: AuthenticatedUser) {
     return this.pecuaristasService.findAll(user);
@@ -55,7 +55,7 @@ export class PecuaristasController {
   @ApiOperation({
     summary: 'Define o responsável de vários pecuaristas',
     description:
-      'Mesmo responsável (ou null = "Todos") para todos os pecuaristas informados, numa ' +
+      'Mesmo responsável Externo (ou null = Interno) para todos os pecuaristas informados, numa ' +
       'transação. Negócios já criados não mudam.',
   })
   @Roles('Admin')
@@ -71,6 +71,7 @@ export class PecuaristasController {
     );
   }
 
+  @PermitirExterno()
   @Get(':id')
   findOne(
     @CurrentUser() user: AuthenticatedUser,
