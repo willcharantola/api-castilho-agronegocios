@@ -653,6 +653,12 @@ describe('NegociosService.update — troca do modo da comissão', () => {
 describe('NegociosService.garantirPecuaristasVisiveis', () => {
   const ADMIN_U = { id: 1, empresa_id: 1, email: 'a', nivel_acesso: 'Admin' };
   const NORMAL_U = { id: 9, empresa_id: 1, email: 'n', nivel_acesso: 'Normal' };
+  const EXTERNO_U = {
+    id: 10,
+    empresa_id: 1,
+    email: 'e',
+    nivel_acesso: 'Externo',
+  };
 
   function servicoCom(visiveis: number) {
     const count = jest.fn().mockResolvedValue(visiveis);
@@ -662,34 +668,33 @@ describe('NegociosService.garantirPecuaristasVisiveis', () => {
     return { servico, count };
   }
 
-  it('Admin não tem restrição', async () => {
-    const { servico, count } = servicoCom(0);
-    await expect(
-      servico.garantirPecuaristasVisiveis(ADMIN_U, [3]),
-    ).resolves.toBeUndefined();
-    expect(count).not.toHaveBeenCalled();
+  it('Admin e Normal não têm restrição', async () => {
+    for (const usuario of [ADMIN_U, NORMAL_U]) {
+      const { servico, count } = servicoCom(0);
+      await expect(
+        servico.garantirPecuaristasVisiveis(usuario, [3]),
+      ).resolves.toBeUndefined();
+      expect(count).not.toHaveBeenCalled();
+    }
   });
 
-  it('Normal: todos visíveis passa; algum oculto → 404', async () => {
+  it('Externo (defesa extra): todos dele passa; algum de outro → 404', async () => {
     const ok = servicoCom(2);
     await expect(
-      ok.servico.garantirPecuaristasVisiveis(NORMAL_U, [3, 4, undefined]),
+      ok.servico.garantirPecuaristasVisiveis(EXTERNO_U, [3, 4, undefined]),
     ).resolves.toBeUndefined();
     expect(ok.count).toHaveBeenCalledWith({
-      where: {
-        pecuarista_id: { in: [3, 4] },
-        OR: [{ responsavel_id: null }, { responsavel_id: 9 }],
-      },
+      where: { pecuarista_id: { in: [3, 4] }, responsavel_id: 10 },
     });
     const oculto = servicoCom(1);
     await expect(
-      oculto.servico.garantirPecuaristasVisiveis(NORMAL_U, [3, 4]),
+      oculto.servico.garantirPecuaristasVisiveis(EXTERNO_U, [3, 4]),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('nada a conferir → não consulta', async () => {
     const { servico, count } = servicoCom(0);
-    await servico.garantirPecuaristasVisiveis(NORMAL_U, [undefined, null]);
+    await servico.garantirPecuaristasVisiveis(EXTERNO_U, [undefined, null]);
     expect(count).not.toHaveBeenCalled();
   });
 });

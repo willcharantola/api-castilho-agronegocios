@@ -82,7 +82,8 @@ export function modoComissao(
   tipoGado: string,
   modalidade: string,
 ): ModoComissao {
-  return tipoGado === 'Gordo' && (modalidade === 'arroba' || modalidade === 'kg')
+  return tipoGado === 'Gordo' &&
+    (modalidade === 'arroba' || modalidade === 'kg')
     ? 'por_arroba'
     : 'percentual';
 }

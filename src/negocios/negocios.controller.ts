@@ -70,7 +70,7 @@ function apresentar<
     comResponsavel(comCompradorUnificado(comModoComissao(negocio))),
     user,
   );
-  // O Normal não recebe o responsável do pecuarista (só o Admin o vê).
+  // Admin e Normal recebem o responsável do pecuarista (o Externo não acessa negócios).
   const pecuarista = (apresentado as { pecuarista?: object | null }).pecuarista;
   return pecuarista
     ? { ...apresentado, pecuarista: apresentarPecuarista(pecuarista, user) }

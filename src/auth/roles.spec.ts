@@ -11,6 +11,7 @@ import { PecuaristasController } from '../pecuaristas/pecuaristas.controller';
 import { TiposGadoController } from '../tipos-gado/tipos-gado.controller';
 import { UploadsController } from '../uploads/uploads.controller';
 import { UsuariosController } from '../usuarios/usuarios.controller';
+import { AuthController } from './auth.controller';
 import { RolesGuard } from './guards/roles.guard';
 
 type Classe = abstract new (...args: never[]) => unknown;
@@ -52,11 +53,16 @@ describe('@Roles — usuários', () => {
     expect(permite(UsuariosController, rota, 'Admin')).toBe(true);
   });
 
+  it('externos (opções do responsável do pecuarista): Admin e Normal', () => {
+    expect(permite(UsuariosController, 'externos', 'Admin')).toBe(true);
+    expect(permite(UsuariosController, 'externos', 'Normal')).toBe(true);
+  });
+
   it('cobre todos os métodos do controller', () => {
     const metodos = Object.getOwnPropertyNames(
       UsuariosController.prototype,
     ).filter((m) => m !== 'constructor');
-    expect(metodos.sort()).toEqual([...rotas].sort());
+    expect(metodos.sort()).toEqual([...rotas, 'externos'].sort());
   });
 });
 
@@ -186,5 +192,47 @@ describe('@Roles — cadastros: Normal consulta e cadastra, só Admin altera e e
       expect(permite(classe, rota, 'Admin')).toBe(true);
       expect(permite(classe, rota, 'Normal')).toBe(liberadas.includes(rota));
     }
+  });
+});
+
+describe('@Roles — Externo: só leitura de pecuaristas, fazendas e frigoríficos', () => {
+  // Rotas liberadas ao Externo (@PermitirExterno); todas as demais → 403.
+  const liberadas = new Map<Classe, string[]>([
+    [PecuaristasController, ['findAll', 'findOne']],
+    [FazendasController, ['findAll', 'expandirMapa', 'findOne']],
+    [CompradoresController, ['findAll', 'findOne']],
+  ]);
+  const controllers: Classe[] = [
+    CompradoresController,
+    ConfiguracoesController,
+    EmpresasController,
+    FazendasController,
+    GadosController,
+    LotesController,
+    NegociosController,
+    PecuaristasController,
+    TiposGadoController,
+    UploadsController,
+    UsuariosController,
+  ];
+
+  it.each(controllers.map((c) => [c.name, c] as const))(
+    '%s',
+    (_nome, classe) => {
+      for (const rota of metodosDe(classe)) {
+        expect(permite(classe, rota, 'Externo')).toBe(
+          (liberadas.get(classe) ?? []).includes(rota),
+        );
+      }
+    },
+  );
+
+  it('GET /auth/me é liberado (sessão do próprio usuário)', () => {
+    expect(permite(AuthController, 'me', 'Externo')).toBe(true);
+  });
+
+  it('perfil desconhecido não cai nas regras do Normal', () => {
+    expect(permite(PecuaristasController, 'create', 'Outro')).toBe(false);
+    expect(permite(NegociosController, 'create', 'Outro')).toBe(false);
   });
 });

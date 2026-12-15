@@ -413,30 +413,36 @@ Banco: aplicar `script-migracao-acesso-por-negocio.sql` (colunas `negocio.respon
 - Excluir um usuário que é responsável por negócios → 409 (trocar o responsável antes).
 - Na fila offline, uma pesagem recusada com 403/404 (responsável trocado ou negócio 'Privado') fica com erro "sem permissão", sem reenvio automático.
 
-## Responsável pelo pecuarista (quem enxerga cada pecuarista)
+## Usuário Externo e responsável pelo pecuarista
 
-`vendedor.responsavel_id` (pecuarista): usuário a quem o pecuarista está direcionado; `null` =
-**"Todos"** (padrão dos pecuaristas existentes). Regra única em
-`src/pecuaristas/pecuaristas-visibilidade.ts`:
+Perfis (`nivel_acesso` no JWT): `Admin`, `Normal`, **`Externo`** (ex.: corretor parceiro).
+`vendedor.responsavel_id` (pecuarista): usuário **Externo** a quem o pecuarista está
+direcionado; `null` = **Interno**. Regra única em `src/pecuaristas/pecuaristas-visibilidade.ts`:
 
-| Perfil | Vê o pecuarista quando |
+| Perfil | Pecuaristas que vê |
 |---|---|
-| Admin | sempre |
-| Normal | `responsavel_id` é `null` ("Todos") ou é ele mesmo |
+| Admin | todos |
+| Normal | todos (inclusive os direcionados a Externos) |
+| Externo | só os que têm `responsavel_id` = ele |
 
-- `GET /pecuaristas`, `GET /compradores/opcoes` (pecuarista como comprador) e `GET /fazendas`
-  devolvem ao Normal só o que ele enxerga; fazendas = as ligadas a ao menos um pecuarista
-  visível (fazenda sem pecuarista: só Admin). Por id (`GET /pecuaristas/:id`, `GET /fazendas/:id`),
-  o que ele não enxerga responde **404**.
-- `POST /negocios` e `PATCH /negocios/:id` (troca de pecuarista ou de comprador pecuarista)
-  com pecuarista não visível → **404** "Pecuarista não encontrado". Negócios já existentes
-  seguem as regras do próprio negócio (responsável + Público/Privado).
-- `POST /pecuaristas` com `{ fazenda_id }` de fazenda não visível → 404.
-- **Gravação:** `responsavel_id` (número ou `null`) só vale para o Admin (usuário da mesma
-  empresa, senão 400). Enviado por um Normal, é ignorado; o pecuarista que o Normal cadastra
-  fica com ele mesmo como responsável. `PATCH /pecuaristas/responsavel` (Admin)
-  `{ pecuarista_ids: number[], responsavel_id: number | null }` atualiza vários numa transação.
-- **Respostas:** o Admin recebe `responsavel_id` e `responsavel` (`{ usuario_id, nome,
-  sobrenome }` ou `null` = Todos); o Normal não recebe nenhum dos dois (nem dentro do negócio).
-- **Excluir usuário** responsável por pecuaristas ou negócios → **409** com as contagens.
-- Banco: `script-responsavel-pecuarista.sql` (idempotente) antes do deploy.
+- **Rotas do Externo** (`RolesGuard`): recusado (**403**) em tudo, exceto o que tem
+  `@PermitirExterno()`: `GET /auth/me`, `GET /pecuaristas`, `GET /pecuaristas/:id`,
+  `GET /fazendas`, `GET /fazendas/:id`, `GET /fazendas/mapa/expandir`, `GET /compradores` e
+  `GET /compradores/:id` (todos os frigoríficos, só leitura). Qualquer
+  `POST/PATCH/DELETE` → 403. Perfil fora dos três → 403 em tudo.
+- Externo por id em pecuarista que não é dele → **404**; fazendas: só as ligadas a pelo menos um
+  pecuarista dele (fazenda sem pecuarista: só Admin/Normal).
+- **Gravação:** só o Admin define `responsavel_id` (número de um usuário **Externo** da mesma
+  empresa, senão **400** "O responsável deve ser um usuário Externo"; ou `null` = Interno).
+  Enviado por um Normal, é ignorado (criação: Interno). `PATCH /pecuaristas/responsavel`
+  (Admin) `{ pecuarista_ids: number[], responsavel_id: number | null }` em transação.
+- **Respostas:** Admin e Normal recebem `responsavel_id` e `responsavel` (`{ usuario_id, nome,
+  sobrenome }` ou `null` = Interno); o Externo não recebe nenhum dos dois.
+- `GET /usuarios/externos` (Admin e Normal): `[{ usuario_id, nome, sobrenome }]` dos Externos
+  da empresa — opções do responsável do pecuarista. `GET /usuarios/responsaveis` (seletor do
+  **negócio**) não traz Externos, e o negócio recusa (400) um Externo como responsável.
+- **Usuários:** `nivel_acesso` aceita `Externo`. Externo com pecuaristas direcionados não muda de
+  nível (**409** "Este usuário tem N pecuaristas direcionados; redirecione antes."); quem é
+  responsável por negócios não vira Externo (409); excluir quem tem pecuaristas ou negócios → 409.
+- Banco: `usuario_nivel_acesso_ck` aceita `Externo` (já aplicado). `script-usuario-externo.sql`
+  volta para Interno os pecuaristas direcionados a Admin/Normal (feature anterior "Todos").

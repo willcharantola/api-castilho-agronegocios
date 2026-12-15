@@ -35,7 +35,7 @@ export class CompradoresService {
   /**
    * Frigoríficos e pecuaristas que podem ser o comprador de um negócio, no formato
    * unificado, em ordem alfabética. `busca` procura no nome e no documento. Os pecuaristas
-   * seguem a visibilidade do usuário (Normal: "Todos" e os seus).
+   * seguem a visibilidade do usuário (o Externo nem acessa esta rota).
    */
   async opcoes(
     usuario: Pick<AuthenticatedUser, 'id' | 'nivel_acesso'>,

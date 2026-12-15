@@ -91,9 +91,7 @@ describe('calcularImpostos', () => {
   });
 
   it('rejeita tipo desconhecido', () => {
-    expect(() =>
-      calcularImpostos(100, 'Magro' as never, 1.5, 0.2),
-    ).toThrow();
+    expect(() => calcularImpostos(100, 'Magro' as never, 1.5, 0.2)).toThrow();
   });
 });
 
@@ -201,7 +199,10 @@ describe('agregarPesos', () => {
 
 describe('calcularLote', () => {
   it('arroba: quantidade e valor vêm das cabeças do lote', () => {
-    const gados = [gado('arroba', 500, 52.5, 300), gado('arroba', 400, 52.5, 300)];
+    const gados = [
+      gado('arroba', 500, 52.5, 300),
+      gado('arroba', 400, 52.5, 300),
+    ];
     // 5.250,00 + 4.200,00
     expect(
       calcularLote('arroba', { valor_unidade: 300, qtd_animais: 0 }, gados),
@@ -254,8 +255,16 @@ describe('calcularNegocio', () => {
   it('soma os lotes e pondera o rendimento por peso entre lotes diferentes', () => {
     const loteA = [gado('arroba', 600, 55, 300)]; // 330 kg de carcaça, R$ 6.600,00
     const loteB = [gado('arroba', 300, 51, 290)]; // 153 kg de carcaça, R$ 2.958,00
-    const agA = calcularLote('arroba', { valor_unidade: 300, qtd_animais: 0 }, loteA);
-    const agB = calcularLote('arroba', { valor_unidade: 290, qtd_animais: 0 }, loteB);
+    const agA = calcularLote(
+      'arroba',
+      { valor_unidade: 300, qtd_animais: 0 },
+      loteA,
+    );
+    const agB = calcularLote(
+      'arroba',
+      { valor_unidade: 290, qtd_animais: 0 },
+      loteB,
+    );
     const r = calcularNegocio([agA, agB], [...loteA, ...loteB]);
 
     expect(r.qtd_animais).toBe(2);
@@ -278,7 +287,11 @@ describe('calcularNegocio', () => {
   });
 
   it('cabeca: valor e quantidade do lote único, sem pesos', () => {
-    const lote = calcularLote('cabeca', { valor_unidade: 3000, qtd_animais: 10 }, []);
+    const lote = calcularLote(
+      'cabeca',
+      { valor_unidade: 3000, qtd_animais: 10 },
+      [],
+    );
     expect(calcularNegocio([lote], [])).toMatchObject({
       qtd_animais: 10,
       valor_total_bruto: 30000,

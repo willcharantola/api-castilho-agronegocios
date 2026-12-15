@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
-import { ehAdmin, podeAcessarNegocio } from '../auth/permissoes.util';
+import { ehExterno, podeAcessarNegocio } from '../auth/permissoes.util';
 import { Prisma } from '@prisma/client';
 import {
   NOME_LOTE_UNICO,
@@ -286,15 +286,15 @@ export class NegociosService {
 
   /**
    * Pecuaristas (vendedor e/ou comprador) escolhidos para um negócio novo ou trocados num
-   * existente precisam ser visíveis para quem grava (Normal: "Todos" ou os seus); senão 404,
-   * como se não existissem. Admin não tem restrição. Os já gravados não são conferidos: a
-   * visibilidade do pecuarista vale para novos negócios, não para os que já existem.
+   * existente precisam ser visíveis para quem grava; senão 404, como se não existissem.
+   * Admin e Normal veem todos; o Externo nem chega aqui (rotas de negócio: 403) — fica como
+   * defesa extra. Os já gravados não são conferidos.
    */
   async garantirPecuaristasVisiveis(
     usuario: AuthenticatedUser,
     pecuaristaIds: (number | null | undefined)[],
   ) {
-    if (ehAdmin(usuario)) return;
+    if (!ehExterno(usuario)) return;
     const ids = [
       ...new Set(pecuaristaIds.filter((id): id is number => id != null)),
     ];
@@ -682,16 +682,17 @@ export class NegociosService {
   }
 
   /**
-   * Responsável válido: usuário existente da mesma empresa do negócio (Normal ou Admin).
+   * Responsável válido: usuário existente da mesma empresa do negócio, Normal ou Admin
+   * (o Externo não acessa negócios, então não pode ser responsável por um).
    * O banco não tem coluna de usuário ativo: quem sai da empresa é excluído, e a exclusão
    * é recusada enquanto ele for responsável por algum negócio.
    */
   private async garantirResponsavel(usuarioId: number, empresaId: number) {
     const usuario = await this.prisma.usuario.findUnique({
       where: { usuario_id: usuarioId },
-      select: { empresa_id: true },
+      select: { empresa_id: true, nivel_acesso: true },
     });
-    if (!usuario || usuario.empresa_id !== empresaId) {
+    if (!usuario || usuario.empresa_id !== empresaId || ehExterno(usuario)) {
       throw new BadRequestException(MENSAGEM_RESPONSAVEL_INVALIDO);
     }
   }

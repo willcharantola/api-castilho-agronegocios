@@ -48,12 +48,24 @@ export class UsuariosController {
   @ApiOperation({
     summary: 'Usuários que podem ser responsáveis por um negócio',
     description:
-      'Usuários da empresa (Normal e Admin) para o seletor "Usuário responsável", ' +
+      'Usuários da empresa (Normal e Admin; sem Externos) para o seletor "Usuário responsável", ' +
       'ordenados por nome: id, nome e nível de acesso.',
   })
   @Get('responsaveis')
   responsaveis(@CurrentUser() admin: AuthenticatedUser) {
     return this.usuariosService.responsaveis(admin);
+  }
+
+  @ApiOperation({
+    summary: 'Usuários Externos (responsáveis por pecuarista)',
+    description:
+      'Opções do "Usuário responsável" do pecuarista e do filtro da listagem: id, nome e ' +
+      'sobrenome dos usuários Externos da empresa. Admin e Normal.',
+  })
+  @Roles('Admin', 'Normal')
+  @Get('externos')
+  externos(@CurrentUser() user: AuthenticatedUser) {
+    return this.usuariosService.externos(user);
   }
 
   @ApiOperation({ summary: 'Dados de um usuário da empresa' })

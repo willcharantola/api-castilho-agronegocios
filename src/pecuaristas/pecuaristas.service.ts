@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
-import { ehAdmin } from '../auth/permissoes.util';
+import { ehAdmin, ehExterno } from '../auth/permissoes.util';
 import { impedirExclusaoComNegocios } from '../common/exclusao.util';
 import { criarIdempotente } from '../common/idempotencia.util';
 import { handlePrismaError } from '../common/prisma-error.util';
@@ -31,7 +31,7 @@ const INCLUDE_FAZENDAS = {
 type Usuario = Pick<AuthenticatedUser, 'id' | 'empresa_id' | 'nivel_acesso'>;
 
 export const MENSAGEM_RESPONSAVEL_PECUARISTA_INVALIDO =
-  'Usuário responsável inválido: escolha um usuário da empresa ou "Todos"';
+  'O responsável deve ser um usuário Externo';
 
 /** `{ fazenda_id }` não pode vir junto com dados de fazenda nova. */
 function validarItemFazenda(item: FazendaDoPecuaristaDto) {
@@ -86,10 +86,10 @@ export class PecuaristasService {
     const { fazendas, responsavel_id: responsavelEnviado, ...dados } = dto;
     validarDadosBancarios(dados);
     fazendas.forEach(validarItemFazenda);
-    // Admin: o informado, ou "Todos" (null). Normal: o campo é ignorado e o responsável é ele.
+    // Admin: o Externo informado, ou Interno (null). Normal: o campo é ignorado (Interno).
     const responsavelId = ehAdmin(usuario)
       ? (responsavelEnviado ?? null)
-      : usuario.id;
+      : null;
     await this.garantirResponsavel(responsavelId, usuario);
     const { registro } = await criarIdempotente(
       dto.uuid_origem,
@@ -118,7 +118,7 @@ export class PecuaristasService {
     return apresentarPecuarista(registro, usuario);
   }
 
-  /** Só os pecuaristas visíveis para o usuário (Normal: "Todos" e os seus). */
+  /** Só os pecuaristas visíveis para o usuário (Externo: só os direcionados a ele). */
   async findAll(usuario: Usuario) {
     const pecuaristas = await this.prisma.pecuarista.findMany({
       where: filtroPecuaristasVisiveis(usuario),
@@ -185,7 +185,7 @@ export class PecuaristasService {
   }
 
   /**
-   * Define o mesmo responsável (ou "Todos", null) para vários pecuaristas de uma vez, numa
+   * Define o mesmo responsável Externo (ou Interno, null) para vários pecuaristas de uma vez, numa
    * transação. Só Admin. Negócios já criados não mudam.
    */
   async definirResponsavel(
@@ -291,26 +291,31 @@ export class PecuaristasService {
   }
 
   /**
-   * Responsável de pecuarista: null ("Todos") ou um usuário da mesma empresa de quem grava.
+   * Responsável de pecuarista: null (Interno) ou um usuário Externo da mesma empresa de quem grava.
    */
   private async garantirResponsavel(
     responsavelId: number | null,
     usuario: Usuario,
   ) {
     if (responsavelId === null) return;
+    // O banco não valida o perfil: só usuário Externo da mesma empresa pode ser responsável.
     const responsavel = await this.prisma.usuario.findUnique({
       where: { usuario_id: responsavelId },
-      select: { empresa_id: true },
+      select: { empresa_id: true, nivel_acesso: true },
     });
-    if (!responsavel || responsavel.empresa_id !== usuario.empresa_id) {
+    if (
+      !responsavel ||
+      responsavel.empresa_id !== usuario.empresa_id ||
+      !ehExterno(responsavel)
+    ) {
       throw new BadRequestException(MENSAGEM_RESPONSAVEL_PECUARISTA_INVALIDO);
     }
   }
 
   /**
    * Cria as fazendas novas e grava os vínculos; vínculo já existente é ignorado. Uma fazenda
-   * já cadastrada (`{ fazenda_id }`) precisa ser visível para quem vincula (Normal: ligada a
-   * um pecuarista que ele enxerga), senão 404 como se não existisse.
+   * já cadastrada (`{ fazenda_id }`) precisa ser visível para quem vincula (sempre, para Admin
+   * e Normal), senão 404 como se não existisse.
    */
   private async vincularFazendas(
     tx: Prisma.TransactionClient,

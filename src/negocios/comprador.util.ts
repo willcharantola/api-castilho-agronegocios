@@ -44,7 +44,9 @@ type PecuaristaGravado = {
   pecuarista_fazenda?: { fazenda: { municipio: string } }[];
 };
 
-export function frigorificoUnificado(c: FrigorificoGravado): CompradorUnificado {
+export function frigorificoUnificado(
+  c: FrigorificoGravado,
+): CompradorUnificado {
   return {
     tipo: 'frigorifico',
     id: c.comprador_id,

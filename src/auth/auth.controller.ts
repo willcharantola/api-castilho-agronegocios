@@ -10,6 +10,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
+import { PermitirExterno } from './decorators/roles.decorator';
 import { LoginDto } from './dto/login.dto';
 import type { AuthenticatedUser } from './interfaces/authenticated-user.interface';
 
@@ -36,6 +37,7 @@ export class AuthController {
     summary: 'Dados do usuário logado',
     description: 'Estado atual do usuário no banco (sem senha).',
   })
+  @PermitirExterno()
   @Get('me')
   me(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.me(user.id);

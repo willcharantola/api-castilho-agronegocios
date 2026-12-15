@@ -7,6 +7,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { NIVEIS_ACESSO } from '../../auth/permissoes.util';
 import { NormalizarEmail, SENHA_MAX, SENHA_MIN } from '../usuario.constants';
 
 // empresa_id nunca vem do cliente: é copiado do administrador autenticado.
@@ -33,8 +34,15 @@ export class CreateUsuarioDto {
   @MaxLength(254)
   email: string;
 
-  @ApiProperty({ enum: ['Admin', 'Normal'] })
-  @IsIn(['Admin', 'Normal'])
+  @ApiProperty({
+    enum: NIVEIS_ACESSO,
+    description:
+      'Externo (ex.: corretor parceiro): só vê, em modo leitura, os pecuaristas direcionados ' +
+      'a ele e as fazendas desses pecuaristas.',
+  })
+  @IsIn(NIVEIS_ACESSO, {
+    message: 'nivel_acesso deve ser Admin, Normal ou Externo',
+  })
   nivel_acesso: string;
 
   @ApiProperty({

@@ -78,10 +78,9 @@ export class CreatePecuaristaDto {
     type: Number,
     nullable: true,
     description:
-      'Usuário a quem o pecuarista é direcionado; `null` = "Todos" (todos os usuários o ' +
-      'enxergam). Usuário Normal só enxerga os pecuaristas "Todos" e aqueles em que é o ' +
-      'responsável. Só o Admin define: enviado por um Normal, é ignorado (na criação, o ' +
-      'responsável passa a ser ele mesmo). Padrão na criação pelo Admin: null (Todos).',
+      'Usuário Externo a quem o pecuarista é direcionado (ele passa a enxergá-lo); `null` = ' +
+      'Interno (só Admin e Normal). Precisa ser um usuário Externo da empresa (senão 400). ' +
+      'Só o Admin define: enviado por um Normal, é ignorado. Padrão na criação: null.',
   })
   @IsOptional()
   @ValidateIf((o: CreatePecuaristaDto) => o.responsavel_id !== null)
