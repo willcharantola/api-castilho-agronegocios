@@ -678,7 +678,7 @@ describe('NegociosService.garantirPecuaristasVisiveis', () => {
     }
   });
 
-  it('Externo (defesa extra): todos dele passa; algum de outro → 404', async () => {
+  it('Externo: todos liberados a ele passa; algum de outro → 404', async () => {
     const ok = servicoCom(2);
     await expect(
       ok.servico.garantirPecuaristasVisiveis(EXTERNO_U, [3, 4, undefined]),

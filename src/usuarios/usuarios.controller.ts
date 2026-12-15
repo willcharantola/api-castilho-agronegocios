@@ -48,7 +48,7 @@ export class UsuariosController {
   @ApiOperation({
     summary: 'Usuários que podem ser responsáveis por um negócio',
     description:
-      'Usuários da empresa (Normal e Admin; sem Externos) para o seletor "Usuário responsável", ' +
+      'Usuários da empresa (Admin, Normal e Externo) para o seletor "Usuário responsável", ' +
       'ordenados por nome: id, nome e nível de acesso.',
   })
   @Get('responsaveis')

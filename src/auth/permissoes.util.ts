@@ -5,8 +5,9 @@ import { STATUS_PUBLICO } from '../common/dominio';
 export const NIVEL_ADMIN = 'Admin';
 export const NIVEL_NORMAL = 'Normal';
 /**
- * Usuário externo (ex.: corretor parceiro): só leitura dos pecuaristas direcionados a ele,
- * das fazendas desses pecuaristas e dos frigoríficos. Todas as outras rotas recusam (403, ver RolesGuard).
+ * Usuário externo (ex.: corretor parceiro): mesmas telas e regras do Normal (cadastra negócios
+ * e vê os que estão sob sua responsabilidade), mas só enxerga os pecuaristas liberados a ele
+ * pelo Admin e o que depende deles (fazendas, pecuarista como comprador).
  */
 export const NIVEL_EXTERNO = 'Externo';
 export const NIVEIS_ACESSO = [

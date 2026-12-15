@@ -7,11 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
-import {
-  NIVEL_ADMIN,
-  NIVEL_EXTERNO,
-  NIVEL_NORMAL,
-} from '../auth/permissoes.util';
+import { NIVEL_ADMIN, NIVEL_EXTERNO } from '../auth/permissoes.util';
 import { handlePrismaError } from '../common/prisma-error.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUsuarioDto } from './dto/create-usuario.dto';
@@ -46,13 +42,10 @@ export class UsuariosService {
     });
   }
 
-  /** Opções do seletor "Usuário responsável" do negócio: Admin e Normal (sem Externo). */
+  /** Opções do seletor "Usuário responsável" do negócio: todos os usuários da empresa. */
   responsaveis(admin: AuthenticatedUser) {
     return this.prisma.usuario.findMany({
-      where: {
-        empresa_id: admin.empresa_id,
-        nivel_acesso: { in: [NIVEL_ADMIN, NIVEL_NORMAL] },
-      },
+      where: { empresa_id: admin.empresa_id },
       select: {
         usuario_id: true,
         nome: true,
@@ -94,7 +87,7 @@ export class UsuariosService {
       if (atual.nivel_acesso === NIVEL_ADMIN) {
         await this.garantirOutroAdmin(admin.empresa_id, usuarioId);
       }
-      await this.garantirTrocaDeNivel(usuarioId, atual.nivel_acesso, novoNivel);
+      await this.garantirTrocaDeNivel(usuarioId, atual.nivel_acesso);
     }
 
     const { senha, ...campos } = dto;
@@ -145,14 +138,9 @@ export class UsuariosService {
 
   /**
    * O banco não impede: um Externo com pecuaristas direcionados não pode deixar de ser
-   * Externo (eles ficariam com responsável inválido), e quem é responsável por negócios não
-   * pode virar Externo (o Externo não acessa negócios). 409 com as contagens.
+   * Externo (eles ficariam com responsável inválido). 409 com a contagem.
    */
-  private async garantirTrocaDeNivel(
-    usuarioId: number,
-    nivelAtual: string,
-    novoNivel: string,
-  ) {
+  private async garantirTrocaDeNivel(usuarioId: number, nivelAtual: string) {
     if (nivelAtual === NIVEL_EXTERNO) {
       const pecuaristas = await this.prisma.pecuarista.count({
         where: { responsavel_id: usuarioId },
@@ -160,16 +148,6 @@ export class UsuariosService {
       if (pecuaristas > 0) {
         throw new ConflictException(
           `Este usuário tem ${pecuaristas} ${pecuaristas === 1 ? 'pecuarista direcionado' : 'pecuaristas direcionados'}; redirecione antes.`,
-        );
-      }
-    }
-    if (novoNivel === NIVEL_EXTERNO) {
-      const negocios = await this.prisma.negocio.count({
-        where: { responsavel_id: usuarioId },
-      });
-      if (negocios > 0) {
-        throw new ConflictException(
-          `Este usuário é responsável por ${negocios} ${negocios === 1 ? 'negócio' : 'negócios'}; reatribua antes de torná-lo Externo.`,
         );
       }
     }

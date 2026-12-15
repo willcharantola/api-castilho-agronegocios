@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { PermitirExterno, Roles } from '../auth/decorators/roles.decorator';
+import { Roles } from '../auth/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { CreatePecuaristaDto } from './dto/create-pecuarista.dto';
 import { DefinirResponsavelDto } from './dto/definir-responsavel.dto';
@@ -21,8 +21,8 @@ import { PecuaristasService } from './pecuaristas.service';
 @ApiTags('pecuaristas')
 @ApiBearerAuth()
 // Visibilidade (pecuaristas-visibilidade.ts): Admin e Normal enxergam todos; o Externo só os
-// direcionados a ele (os demais respondem 404) e só consulta (escrita → 403). Cadastrar:
-// Admin e Normal. Alterar, excluir e definir o responsável: só Admin.
+// liberados a ele (os demais respondem 404). Cadastrar: todos. Alterar, excluir e definir o
+// responsável: só Admin.
 @Controller('pecuaristas')
 export class PecuaristasController {
   constructor(private readonly pecuaristasService: PecuaristasService) {}
@@ -30,7 +30,7 @@ export class PecuaristasController {
   @ApiOperation({
     description:
       'Admin: responsavel_id opcional (usuário Externo; null ou ausente = Interno). Normal: ' +
-      'responsavel_id é ignorado (Interno). Externo: 403.',
+      'responsavel_id é ignorado (Interno). Externo: ignorado; o pecuarista fica liberado a ele.',
   })
   @Post()
   create(
@@ -45,7 +45,6 @@ export class PecuaristasController {
       'Admin e Normal: todos, com responsavel_id e responsavel ({ usuario_id, nome, ' +
       'sobrenome } ou null = Interno). Externo: só os direcionados a ele, sem o responsável.',
   })
-  @PermitirExterno()
   @Get()
   findAll(@CurrentUser() user: AuthenticatedUser) {
     return this.pecuaristasService.findAll(user);
@@ -71,7 +70,6 @@ export class PecuaristasController {
     );
   }
 
-  @PermitirExterno()
   @Get(':id')
   findOne(
     @CurrentUser() user: AuthenticatedUser,

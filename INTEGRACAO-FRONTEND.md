@@ -425,13 +425,14 @@ direcionado; `null` = **Interno**. Regra única em `src/pecuaristas/pecuaristas-
 | Normal | todos (inclusive os direcionados a Externos) |
 | Externo | só os que têm `responsavel_id` = ele |
 
-- **Rotas do Externo** (`RolesGuard`): recusado (**403**) em tudo, exceto o que tem
-  `@PermitirExterno()`: `GET /auth/me`, `GET /pecuaristas`, `GET /pecuaristas/:id`,
-  `GET /fazendas`, `GET /fazendas/:id`, `GET /fazendas/mapa/expandir`, `GET /compradores` e
-  `GET /compradores/:id` (todos os frigoríficos, só leitura). Qualquer
-  `POST/PATCH/DELETE` → 403. Perfil fora dos três → 403 em tudo.
+- **Rotas do Externo:** as mesmas do Normal (cadastra negócios, vê e pesa os negócios sob sua
+  responsabilidade que estão "Público", consulta e cadastra pecuaristas, fazendas e
+  frigoríficos; só Admin altera e exclui). A diferença está só nos dados: pecuaristas liberados
+  a ele e o que depende deles. Perfil fora dos três → 403 em tudo.
 - Externo por id em pecuarista que não é dele → **404**; fazendas: só as ligadas a pelo menos um
-  pecuarista dele (fazenda sem pecuarista: só Admin/Normal).
+  pecuarista dele (fazenda sem pecuarista: só Admin/Normal). `GET /compradores/opcoes`: todos os
+  frigoríficos e só os pecuaristas dele. Negócio com vendedor/comprador pecuarista que não é dele → 404.
+- Pecuarista cadastrado por um Externo fica liberado a ele mesmo (`responsavel_id` = ele).
 - **Gravação:** só o Admin define `responsavel_id` (número de um usuário **Externo** da mesma
   empresa, senão **400** "O responsável deve ser um usuário Externo"; ou `null` = Interno).
   Enviado por um Normal, é ignorado (criação: Interno). `PATCH /pecuaristas/responsavel`
@@ -440,9 +441,9 @@ direcionado; `null` = **Interno**. Regra única em `src/pecuaristas/pecuaristas-
   sobrenome }` ou `null` = Interno); o Externo não recebe nenhum dos dois.
 - `GET /usuarios/externos` (Admin e Normal): `[{ usuario_id, nome, sobrenome }]` dos Externos
   da empresa — opções do responsável do pecuarista. `GET /usuarios/responsaveis` (seletor do
-  **negócio**) não traz Externos, e o negócio recusa (400) um Externo como responsável.
+  **negócio**) traz todos os usuários, inclusive Externos.
 - **Usuários:** `nivel_acesso` aceita `Externo`. Externo com pecuaristas direcionados não muda de
-  nível (**409** "Este usuário tem N pecuaristas direcionados; redirecione antes."); quem é
-  responsável por negócios não vira Externo (409); excluir quem tem pecuaristas ou negócios → 409.
+  nível (**409** "Este usuário tem N pecuaristas direcionados; redirecione antes."); excluir quem
+  tem pecuaristas ou negócios → 409.
 - Banco: `usuario_nivel_acesso_ck` aceita `Externo` (já aplicado). `script-usuario-externo.sql`
   volta para Interno os pecuaristas direcionados a Admin/Normal (feature anterior "Todos").

@@ -195,14 +195,9 @@ describe('@Roles — cadastros: Normal consulta e cadastra, só Admin altera e e
   });
 });
 
-describe('@Roles — Externo: só leitura de pecuaristas, fazendas e frigoríficos', () => {
-  // Rotas liberadas ao Externo (@PermitirExterno); todas as demais → 403.
-  const liberadas = new Map<Classe, string[]>([
-    [PecuaristasController, ['findAll', 'findOne']],
-    [FazendasController, ['findAll', 'expandirMapa', 'findOne']],
-    [CompradoresController, ['findAll', 'findOne']],
-  ]);
+describe('@Roles — Externo: mesmas rotas do Normal', () => {
   const controllers: Classe[] = [
+    AuthController,
     CompradoresController,
     ConfiguracoesController,
     EmpresasController,
@@ -220,18 +215,17 @@ describe('@Roles — Externo: só leitura de pecuaristas, fazendas e frigorífic
     '%s',
     (_nome, classe) => {
       for (const rota of metodosDe(classe)) {
-        expect(permite(classe, rota, 'Externo')).toBe(
-          (liberadas.get(classe) ?? []).includes(rota),
-        );
+        // Única exceção: opções do responsável do pecuarista (campo que o Externo não vê).
+        const esperado =
+          classe === UsuariosController && rota === 'externos'
+            ? false
+            : permite(classe, rota, 'Normal');
+        expect(permite(classe, rota, 'Externo')).toBe(esperado);
       }
     },
   );
 
-  it('GET /auth/me é liberado (sessão do próprio usuário)', () => {
-    expect(permite(AuthController, 'me', 'Externo')).toBe(true);
-  });
-
-  it('perfil desconhecido não cai nas regras do Normal', () => {
+  it('perfil desconhecido é recusado em tudo', () => {
     expect(permite(PecuaristasController, 'create', 'Outro')).toBe(false);
     expect(permite(NegociosController, 'create', 'Outro')).toBe(false);
   });

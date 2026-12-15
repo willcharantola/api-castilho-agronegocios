@@ -80,6 +80,7 @@ export class CreatePecuaristaDto {
     description:
       'Usuário Externo a quem o pecuarista é direcionado (ele passa a enxergá-lo); `null` = ' +
       'Interno (só Admin e Normal). Precisa ser um usuário Externo da empresa (senão 400). ' +
+      'Externo que cadastra: o pecuarista fica liberado a ele mesmo. ' +
       'Só o Admin define: enviado por um Normal, é ignorado. Padrão na criação: null.',
   })
   @IsOptional()
