@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { type TipoNegocio } from '../common/dominio';
+import { calcularLoteBalancao } from './balancao';
 
 // Funções puras dos cálculos do gado, do lote e do negócio (sem acesso ao banco), testadas
 // em calculo.util.spec.ts. Pesos e arrobas não são arredondados nos passos intermediários;
@@ -73,7 +74,7 @@ export function calcularValorLiquido(
 
 /**
  * Como `porcentagem_comissao` é interpretado (ver calculo-comissao.md):
- * - "por_arroba": gado Gordo em "arroba" ou "kg" — R$ por arroba de peso vivo;
+ * - "por_arroba": gado Gordo em "arroba", "kg" ou "balancao" — R$ por arroba de peso vivo;
  * - "percentual": demais casos (Gordo por cabeça e Reposição) — % do valor bruto.
  */
 export type ModoComissao = 'por_arroba' | 'percentual';
@@ -83,7 +84,7 @@ export function modoComissao(
   modalidade: string,
 ): ModoComissao {
   return tipoGado === 'Gordo' &&
-    (modalidade === 'arroba' || modalidade === 'kg')
+    ['arroba', 'kg', 'balancao'].includes(modalidade)
     ? 'por_arroba'
     : 'percentual';
 }
@@ -130,7 +131,7 @@ export interface ValoresGado {
  * - arroba: peso_calculo = peso × rendimento / 100; valor = arrobas × valor_unidade
  * - kg:     peso_calculo = peso (sem rendimento);   valor = peso × valor_unidade;
  *           peso_arroba = peso ÷ 15 (Gordo) ou ÷ 30 (Reposição), só informativo
- * "cabeca" não tem registros individuais de gado.
+ * "cabeca" e "balancao" não têm registros individuais de gado.
  */
 export function calcularGado(
   modalidade: string,
@@ -270,6 +271,45 @@ export function calcularLote(
   };
 }
 
+/**
+ * Agregados de um lote do balanção: pesos somados dos caminhões e quantidade informada no
+ * lote. Sem caminhões, pesos e médias null e valor 0. Não há mais pesado/mais leve.
+ */
+export function calcularLoteDoBalancao(
+  lote: {
+    valor_unidade: Prisma.Decimal;
+    rendimento_carcaca: Prisma.Decimal;
+    qtd_animais: number;
+  },
+  pesosLiquidos: Prisma.Decimal[],
+): AgregadosLote {
+  if (pesosLiquidos.length === 0) {
+    return {
+      ...SEM_PESOS,
+      qtd_animais: lote.qtd_animais,
+      valor_total_lote: 0,
+      valor_medio_cabeca_lote: null,
+    };
+  }
+  const c = calcularLoteBalancao({
+    pesosLiquidos,
+    rendimentoCarcaca: lote.rendimento_carcaca,
+    valorUnidade: lote.valor_unidade,
+    qtdAnimais: lote.qtd_animais,
+  });
+  return {
+    ...SEM_PESOS,
+    peso_total_quilos: c.peso_total_quilos.toNumber(),
+    peso_total_arroba: c.peso_total_arroba.toNumber(),
+    peso_medio_quilos: c.peso_medio_quilos?.toNumber() ?? null,
+    peso_medio_arroba: c.peso_medio_arroba?.toNumber() ?? null,
+    rendimento_medio: c.rendimento_medio.toNumber(),
+    qtd_animais: lote.qtd_animais,
+    valor_total_lote: c.valor_total_lote.toNumber(),
+    valor_medio_cabeca_lote: c.valor_medio_cabeca_lote?.toNumber() ?? null,
+  };
+}
+
 export interface AgregadosNegocio extends AgregadosPeso {
   qtd_animais: number;
   valor_total_bruto: number;
@@ -295,5 +335,29 @@ export function calcularNegocio(
     valor_total_bruto: valorTotal,
     valor_medio:
       qtdAnimais > 0 ? arredondarCentavos(valorTotal / qtdAnimais) : null,
+  };
+}
+
+/**
+ * Agregados de peso do negócio "balancao", a partir dos lotes (não há pesos por animal):
+ * totais somados, rendimento ponderado pelo peso vivo e médias por cabeça.
+ */
+export function agregarPesosDosLotes(lotes: AgregadosLote[]): AgregadosPeso {
+  const pesados = lotes.filter((l) => l.peso_total_quilos !== null);
+  if (pesados.length === 0) return SEM_PESOS;
+  const quilos = somar(pesados, (l) => l.peso_total_quilos ?? 0);
+  const arrobas = somar(pesados, (l) => l.peso_total_arroba ?? 0);
+  const ponderado = somar(
+    pesados,
+    (l) => (l.peso_total_quilos ?? 0) * (l.rendimento_medio ?? 0),
+  );
+  const qtd = somar(lotes, (l) => l.qtd_animais);
+  return {
+    ...SEM_PESOS,
+    peso_total_quilos: quilos,
+    peso_total_arroba: arrobas,
+    peso_medio_quilos: qtd > 0 ? quilos / qtd : null,
+    peso_medio_arroba: qtd > 0 ? arrobas / qtd : null,
+    rendimento_medio: quilos > 0 ? ponderado / quilos : null,
   };
 }

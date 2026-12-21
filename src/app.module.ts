@@ -14,6 +14,7 @@ import { FazendasModule } from './fazendas/fazendas.module';
 import { GadosModule } from './gados/gados.module';
 import { LotesModule } from './lotes/lotes.module';
 import { NegociosModule } from './negocios/negocios.module';
+import { PesagensBalancaoModule } from './pesagens-balancao/pesagens-balancao.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { UsuariosModule } from './usuarios/usuarios.module';
 import { PecuaristasModule } from './pecuaristas/pecuaristas.module';
@@ -32,6 +33,7 @@ import { TiposGadoModule } from './tipos-gado/tipos-gado.module';
     NegociosModule,
     LotesModule,
     GadosModule,
+    PesagensBalancaoModule,
     UploadsModule,
     ConfiguracoesModule,
     TiposGadoModule,

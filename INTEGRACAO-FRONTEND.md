@@ -130,6 +130,7 @@ Base URL: `NEXT_PUBLIC_API_URL`. Todos exigem JWT exceto os marcados como **púb
 | Negócios | `GET/POST /negocios`, `GET /negocios/resumo`, `GET/PATCH /negocios/:id`, `PATCH /negocios/:id/concluir`, `DELETE /negocios/:id` | `DELETE` **exige `Admin`** (lotes e gados saem junto). `GET /negocios/:id` inclui os `lotes`, cada um com seus `gados`. `GET /negocios` e `GET /negocios/resumo` aceitam `?fazenda_id=&data_inicio=&data_fim=`. Comissão restrita a Admin (ver "Permissões por perfil") |
 | Lotes | `GET/POST /negocios/:negocioId/lotes`, `GET/PATCH/DELETE /lotes/:id` | `DELETE` responde `409` se o lote tiver cabeças |
 | Gados | `GET/POST /gados`, `GET/PATCH/DELETE /gados/:id` | Cada gado pertence a um `lote_id` (e ao negócio pelo lote) |
+| Pesagens do balanção | `POST /lotes/:loteId/pesagens-balancao`, `PATCH/DELETE /pesagens-balancao/:id` | Só na modalidade `"balancao"`. A leitura vem em `pesagens_balancao` de cada lote |
 | Configurações | `GET /configuracoes/impostos`, `PATCH /configuracoes/impostos`, `GET /configuracoes/empresa`, `PATCH /configuracoes/empresa` | Alíquotas e dados cadastrais da empresa do usuário logado. `PATCH` **exige `Admin`** |
 | Compradores (frigoríficos) | `GET/POST /compradores`, `GET /compradores/opcoes?busca=&limite=&pagina=`, `GET/PATCH/DELETE /compradores/:id` | Sem `telefone` (bd-12) nem `pessoa_contato` (bd-13); `inscricao_estadual` obrigatória (MS/GO, MT ou SP; ver seção 5). `opcoes` devolve frigoríficos **e** pecuaristas no formato do comprador unificado, ordenados por nome: `{ itens, total }` |
 | Tipos de gado | `GET /tipos-gado`, `POST /tipos-gado`, `PATCH/DELETE /tipos-gado/:id` | Nomes sugeridos para lotes, da empresa do JWT. `POST/PATCH/DELETE` **exigem `Admin`**; nome repetido (sem maiúsculas) → `409` |
@@ -189,7 +190,7 @@ reenviar com o mesmo `uuid_origem` (do pecuarista e de cada fazenda nova) não d
 ### `negocio`
 Campos enviados pelo front no `POST`/`PATCH`:
 `empresa_id`, `pecuarista_id`, `fazenda_id`, `comprador` (`{ "tipo": "frigorifico" | "pecuarista", "id": 12 }`),
-`modalidade` (`"arroba"` | `"kg"` | `"cabeca"`),
+`modalidade` (`"arroba"` | `"kg"` | `"cabeca"` | `"balancao"`),
 `tipo_gado` (`"Gordo"` | `"Reposicao"`), `tipo_negocio` (`"Desconto em folha"` | `"Livre"` | `"Funrural"`),
 `data_negocio` (ISO 8601), `porcentagem_comissao` (0–100, 2 casas; R$/@ ou %, ver abaixo), `observacao`.
 `comprador_id` (formato antigo), `valor_unidade` (bd-13: é de cada lote), `tipo_lote`, `media_carimbo`,
@@ -239,7 +240,7 @@ em toda resposta de negócio (não é coluna e não é aceito em escrita):
 
 | `tipo_gado` | `modalidade` | `modo_comissao` | `porcentagem_comissao` guarda | `comissao` |
 |---|---|---|---|---|
-| Gordo | `arroba` ou `kg` | `por_arroba` | R$ por arroba (ex.: 2,00) | valor × `peso_total_quilos` ÷ 15 (peso **vivo**, não a arroba de carcaça) |
+| Gordo | `arroba`, `kg` ou `balancao` | `por_arroba` | R$ por arroba (ex.: 2,00) | valor × `peso_total_quilos` ÷ 15 (peso **vivo**, não a arroba de carcaça) |
 | Gordo | `cabeca` | `percentual` | percentual | `valor_total_bruto` × valor ÷ 100 |
 | Reposicao | qualquer | `percentual` | percentual | `valor_total_bruto` × valor ÷ 100 |
 
@@ -254,7 +255,7 @@ está em `src/negocios/calculo.util.ts` (`modoComissao`, `calcularComissao`) e �
 em `src/lib/comissao.ts`.
 
 > Nota para o modelo relacional (PDF): `porcentagem-comissao` — para gado Gordo em modalidade
-> arroba/kg guarda R$ por arroba; nos demais casos guarda percentual.
+> arroba/kg/balancao guarda R$ por arroba; nos demais casos guarda percentual.
 
 **Exclusão de fazenda, pecuarista e comprador:** `DELETE /fazendas/:id`, `/pecuaristas/:id` e `/compradores/:id` respondem `409` enquanto houver negócios ligados ao registro (a mensagem traz a quantidade). Exclua os negócios antes.
 
@@ -270,7 +271,8 @@ para Admin, período sem negócios → zeros.
 
 **Troca de modalidade** (`PATCH` com `modalidade`): para `"cabeca"` só com no máximo um lote e
 nenhuma cabeça (senão `400`); o lote vira "Lote único" com rendimento 100. Para `"kg"` os lotes
-passam a ter rendimento 100. As cabeças são recalculadas.
+passam a ter rendimento 100. As cabeças são recalculadas. Entrar em `"balancao"` com cabeças pesadas, ou
+sair dele com caminhões pesados, dá `409`: exclua as pesagens antes.
 
 ### `lote`
 `POST /negocios/:negocioId/lotes` e `PATCH /lotes/:id`:
@@ -286,13 +288,29 @@ Regras por modalidade do negócio:
 - `"kg"`: `nome_lote` obrigatório; a API grava `rendimento_carcaca = 100`.
 - `"cabeca"`: um único lote. Envie `qtd_animais` (inteiro ≥ 1, obrigatório) e omita o nome — a API
   grava `"Lote único"` e rendimento 100. Um segundo `POST` dá `400`; para mudar, `PATCH /lotes/:id`.
-  `qtd_animais` nas outras modalidades dá `400`.
+- `"balancao"`: `nome_lote`, `rendimento_carcaca` e `qtd_animais` (inteiro ≥ 1) obrigatórios;
+  `valor_unidade` é R$ por arroba de carcaça.
+  `qtd_animais` em `"arroba"`/`"kg"` dá `400`.
 
 Calculados pela API: `qtd_animais` (cabeças pesadas; em `"cabeca"`, a informada),
 `valor_total_lote` (soma das cabeças; em `"cabeca"`, `lote.valor_unidade × qtd_animais`),
 `valor_medio_cabeca_lote`, pesos totais/médios, mais pesado/mais leve (quilos e arroba) e
 `rendimento_medio`. Mudar `rendimento_carcaca` ou `valor_unidade` recalcula as cabeças do lote, o lote e o negócio. `DELETE /lotes/:id` com cabeças responde `409` ("Este lote tem X cabeças
 pesadas. Remova ou mova as cabeças antes de excluir").
+
+### `pesagem_balancao` (modalidade `"balancao"`)
+Uma linha por caminhão. Enviados: `peso_bruto` (> 0) e `peso_tara` (≥ 0 e menor que o bruto), em kg;
+opcionais: `placa` (até 10), `numero_ticket` (até 30), `qtd_animais` (só informativo), `horario_pesagem`,
+`data_pesagem` e `uuid_origem` (só no `POST`). `peso_liquido` é calculado pela API: enviado, dá `400`.
+
+Por lote: peso vivo = soma dos líquidos; peso de carcaça = vivo × rendimento ÷ 100; arrobas = carcaça ÷ 15
+(sem arredondar); `valor_total_lote` = arrobas × `valor_unidade`, 2 casas. `peso_total_quilos` é o peso
+**vivo** e `peso_total_arroba` são as arrobas de **carcaça**. As médias dividem pelo `qtd_animais` do lote.
+Mais pesado/mais leve ficam `null`. Ex.: 43.000 kg, 52%, R$ 300,00/@ → 1.490,6667 @ → R$ 447.200,00.
+A fórmula está em `src/negocios/balancao.ts`, replicada no front em `src/lib/balancao.ts`.
+
+Acesso igual ao das cabeças: Admin em toda a empresa; Normal e Externo, nos negócios que podem ver (senão `404`).
+`DELETE /lotes/:id` com caminhões responde `409`. Requer `script-pesagem-balancao.sql` no banco.
 
 ### `gado`
 Campos enviados pelo front: `lote_id`, `peso_total`, `data_pesagem?` (ISO 8601; omitida, vale a data
@@ -344,10 +362,10 @@ Formato padrão de erro (Nest):
 ## Sincronização offline (PWA)
 
 Cadastros feitos sem internet ficam numa fila no aparelho (IndexedDB) e são enviados depois,
-na ordem fazenda → pecuarista → comprador → negócio → atualização de negócio → lote → gado → conclusão.
+na ordem fazenda → pecuarista → comprador → negócio → atualização de negócio → lote → gado/caminhão → conclusão.
 
 - `uuid_origem` (opcional, UUID) nos `POST` de `/fazendas`, `/pecuaristas`, `/compradores`,
-  `/negocios`, `/negocios/:id/lotes` e `/gados`: se já existir um registro com esse valor, a API **devolve o existente**
+  `/negocios`, `/negocios/:id/lotes`, `/lotes/:id/pesagens-balancao` e `/gados`: se já existir um registro com esse valor, a API **devolve o existente**
   em vez de criar outro (reenvio após uma resposta perdida não duplica). Não é editável via `PATCH`.
   Requer as colunas criadas por `prisma/sql/2026-10-03-uuid-origem.sql`.
 - `POST /gados` com `uuid_origem` aceita `horario_pesagem` (`HH:mm` ou `HH:mm:ss`): a hora local

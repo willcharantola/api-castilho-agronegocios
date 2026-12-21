@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -27,10 +28,12 @@ import {
 } from '../pecuaristas/pecuaristas-visibilidade';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  agregarPesosDosLotes,
   calcularComissao,
   calcularGado,
   calcularImpostos,
   calcularLote,
+  calcularLoteDoBalancao,
   calcularNegocio,
   calcularValorLiquido,
   modoComissao,
@@ -72,11 +75,14 @@ const INCLUDE_NEGOCIO = {
   responsavel: { select: { usuario_id: true, nome: true, sobrenome: true } },
 } as const satisfies Prisma.negocioInclude;
 
-/** Lotes em ordem de cadastro, cada um com suas cabeças em ordem de cadastro. */
+/** Lotes em ordem de cadastro, com suas cabeças (ou caminhões, no balanção) também em ordem. */
 const INCLUDE_LOTES = {
   lotes: {
     orderBy: { lote_id: 'asc' },
-    include: { gados: { orderBy: { gado_id: 'asc' } } },
+    include: {
+      gados: { orderBy: { gado_id: 'asc' } },
+      pesagens_balancao: { orderBy: { pesagem_balancao_id: 'asc' } },
+    },
   },
 } as const satisfies Prisma.negocioInclude;
 
@@ -99,6 +105,9 @@ type ColunasComprador = {
 
 export const MENSAGEM_TROCA_PARA_CABECA =
   'Para mudar para "Por cabeça" o negócio precisa ter no máximo um lote e nenhuma cabeça pesada';
+
+export const MENSAGEM_TROCA_COM_PESAGENS =
+  'Remova as pesagens atuais antes de mudar a modalidade';
 
 /** Métricas restritas da Home e do Dashboard (`null` para quem não é Admin). */
 export type ResumoNegocios = {
@@ -391,6 +400,18 @@ export class NegociosService {
     const trocouTipoGado =
       dto.tipo_gado !== undefined && dto.tipo_gado !== atual.tipo_gado;
 
+    // Animais e caminhões não se convertem: entrar ou sair do balanção exige não ter pesagens.
+    const qtdCaminhoes = atual.lotes.reduce(
+      (soma, l) => soma + l.pesagens_balancao.length,
+      0,
+    );
+    if (
+      trocouModalidade &&
+      ((modalidade === 'balancao' && qtdGados > 0) || qtdCaminhoes > 0)
+    ) {
+      throw new ConflictException(MENSAGEM_TROCA_COM_PESAGENS);
+    }
+
     // "cabeca" tem um único lote e nenhuma pesagem individual.
     if (
       trocouModalidade &&
@@ -527,7 +548,8 @@ export class NegociosService {
         gados: true,
       },
     });
-    if (lote.negocio.modalidade === 'cabeca') return;
+    // Sem registros por animal.
+    if (['cabeca', 'balancao'].includes(lote.negocio.modalidade)) return;
     for (const gado of lote.gados) {
       await tx.gado.update({
         where: { gado_id: gado.gado_id },
@@ -547,8 +569,8 @@ export class NegociosService {
    * (quantidade, valores bruto e líquido, pesos, extremos, rendimento médio, comissão,
    * Funrural e Senar).
    * A comissão depende de tipo_gado e modalidade (ver modoComissao).
-   * Roda na transação de quem chama — criar/editar/excluir lote ou gado, mover gado entre
-   * lotes, mudar tipo de negócio, comissão ou modalidade.
+   * Roda na transação de quem chama — criar/editar/excluir lote, gado ou caminhão, mover
+   * gado entre lotes, mudar tipo de negócio, comissão ou modalidade.
    */
   async recalcular(tx: Prisma.TransactionClient, negocioId: number) {
     const negocio = await tx.negocio.findUniqueOrThrow({
@@ -557,22 +579,28 @@ export class NegociosService {
     });
     const lotes = await tx.lote.findMany({
       where: { negocio_id: negocioId },
-      include: { gados: true },
+      include: { gados: true, pesagens_balancao: true },
       orderBy: { lote_id: 'asc' },
     });
 
+    const porCaminhao = negocio.modalidade === 'balancao';
     const todosGados: GadoCalculado[] = [];
     const agregadosLotes: AgregadosLote[] = [];
     for (const lote of lotes) {
       const gados = lote.gados.map(gadoParaCalculo);
-      const agregados = calcularLote(
-        negocio.modalidade,
-        {
-          valor_unidade: lote.valor_unidade.toNumber(),
-          qtd_animais: lote.qtd_animais,
-        },
-        gados,
-      );
+      const agregados = porCaminhao
+        ? calcularLoteDoBalancao(
+            lote,
+            lote.pesagens_balancao.map((p) => p.peso_liquido),
+          )
+        : calcularLote(
+            negocio.modalidade,
+            {
+              valor_unidade: lote.valor_unidade.toNumber(),
+              qtd_animais: lote.qtd_animais,
+            },
+            gados,
+          );
       await tx.lote.update({
         where: { lote_id: lote.lote_id },
         data: agregados,
@@ -581,7 +609,10 @@ export class NegociosService {
       agregadosLotes.push(agregados);
     }
 
-    const agregados = calcularNegocio(agregadosLotes, todosGados);
+    const agregados = {
+      ...calcularNegocio(agregadosLotes, todosGados),
+      ...(porCaminhao ? agregarPesosDosLotes(agregadosLotes) : {}),
+    };
     const aliquotas = await this.aliquotasDoNegocio(tx, negocio);
     const impostos = calcularImpostos(
       agregados.valor_total_bruto,
@@ -615,8 +646,8 @@ export class NegociosService {
    * Depois de trocar a modalidade:
    * - para "cabeca": o único lote vira o "Lote único", com rendimento neutro;
    * - para "kg": os lotes passam a ter rendimento neutro;
-   * - para "arroba" (vindo de "kg"/"cabeca"): os lotes mantêm o rendimento (100) até o
-   *   usuário editá-los.
+   * - para "arroba" ou "balancao": os lotes mantêm o rendimento (100, vindo de
+   *   "kg"/"cabeca") até o usuário editá-los; no balanção, também a quantidade de animais.
    * Nas modalidades com pesagem, recalcula as cabeças com a nova regra.
    */
   private async ajustarLotesAModalidade(

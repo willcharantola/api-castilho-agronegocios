@@ -21,13 +21,13 @@ function vazioParaNull({ value }: { value: unknown }) {
   return texto === '' ? null : texto;
 }
 
-// As regras que dependem da modalidade do negócio (rendimento obrigatório em "arroba",
-// quantidade só em "cabeca", nome automático do lote único) ficam no LotesService.
+// As regras que dependem da modalidade do negócio (rendimento obrigatório em "arroba" e
+// "balancao", quantidade só em "cabeca" e "balancao", nome automático do lote único) ficam no LotesService.
 export class CreateLoteDto {
   @ApiPropertyOptional({
     maxLength: 30,
     description:
-      'Obrigatório nas modalidades "arroba" e "kg"; único no negócio (ignorando maiúsculas e ' +
+      'Obrigatório nas modalidades "arroba", "kg" e "balancao"; único no negócio (ignorando maiúsculas e ' +
       'minúsculas). Na modalidade "cabeca" é ignorado: a API grava "Lote único".',
   })
   @IsOptional()
@@ -42,7 +42,7 @@ export class CreateLoteDto {
   @ApiProperty({
     minimum: 0,
     description:
-      'Preço por unidade deste lote: R$ por arroba, por kg ou por cabeça, conforme a ' +
+      'Preço por unidade deste lote: R$ por arroba (inclusive no balanção), por kg ou por cabeça, conforme a ' +
       'modalidade do negócio. Lotes do mesmo negócio podem ter preços diferentes.',
   })
   @IsNumber(
@@ -60,7 +60,7 @@ export class CreateLoteDto {
     minimum: 0,
     maximum: 100,
     description:
-      'Rendimento de carcaça (%), até 2 casas. Obrigatório na modalidade "arroba"; nas ' +
+      'Rendimento de carcaça (%), até 2 casas. Obrigatório em "arroba" e "balancao"; nas ' +
       'modalidades "kg" e "cabeca" a API grava 100 e ignora o valor enviado.',
   })
   @IsOptional()
@@ -97,7 +97,7 @@ export class CreateLoteDto {
   @ApiPropertyOptional({
     minimum: 1,
     description:
-      'Somente na modalidade "cabeca" (obrigatório): quantidade de animais do lote único. ' +
+      'Somente em "cabeca" e "balancao" (obrigatório): quantidade de animais do lote. ' +
       'Nas demais é a quantidade de cabeças pesadas, calculada pela API.',
   })
   @IsOptional()
