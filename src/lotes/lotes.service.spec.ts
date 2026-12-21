@@ -7,6 +7,7 @@ import { CreateLoteDto } from './dto/create-lote.dto';
 import {
   LotesService,
   MENSAGEM_SEGUNDO_LOTE_CABECA,
+  mensagemLoteComCaminhoes,
   mensagemLoteComGados,
 } from './lotes.service';
 
@@ -76,7 +77,11 @@ function criarServico(
   };
 }
 
-const loteGravado = (modalidade: string, gados: unknown[] = []) => ({
+const loteGravado = (
+  modalidade: string,
+  gados: unknown[] = [],
+  pesagens_balancao: unknown[] = [],
+) => ({
   lote_id: 7,
   negocio_id: 1,
   nome_lote: 'Bois Nelore',
@@ -84,6 +89,7 @@ const loteGravado = (modalidade: string, gados: unknown[] = []) => ({
   valor_unidade: dec(310),
   qtd_animais: gados.length,
   gados,
+  pesagens_balancao,
   negocio: {
     empresa_id: 1,
     responsavel_id: 5,
@@ -158,6 +164,39 @@ describe('LotesService.create', () => {
       servico.create(1, { ...LOTE, qtd_animais: 3 }, ADMIN),
     ).rejects.toThrow(MENSAGEM_SEGUNDO_LOTE_CABECA);
     expect(tx.lote.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('LotesService — balanção', () => {
+  it('grava nome, rendimento e quantidade informados', async () => {
+    const { tx, servico } = criarServico('balancao');
+    await servico.create(1, { ...LOTE, qtd_animais: 28 }, ADMIN);
+    expect(tx.lote.create.mock.calls[0][0].data).toMatchObject({
+      nome_lote: 'Bois Nelore',
+      rendimento_carcaca: 53.5,
+      qtd_animais: 28,
+    });
+  });
+
+  it.each([
+    ['nome', { nome_lote: undefined }],
+    ['rendimento', { rendimento_carcaca: undefined }],
+    ['quantidade', { qtd_animais: undefined }],
+  ])('sem %s → 400', async (_campo, falta) => {
+    const { servico } = criarServico('balancao');
+    await expect(
+      servico.create(1, { ...LOTE, qtd_animais: 28, ...falta }, ADMIN),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('lote com caminhões pesados não é excluído (409)', async () => {
+    const { tx, servico } = criarServico('balancao', {
+      loteAtual: loteGravado('balancao', [], [{}]),
+    });
+    await expect(servico.remove(7, ADMIN)).rejects.toThrow(
+      mensagemLoteComCaminhoes(1),
+    );
+    expect(tx.lote.delete).not.toHaveBeenCalled();
   });
 });
 

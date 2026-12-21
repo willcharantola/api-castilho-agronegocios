@@ -80,7 +80,7 @@ export class CreateNegocioDto {
     minimum: 0,
     maximum: 100,
     description:
-      'Valor da comissão (0 a 100, 2 casas). Gado Gordo em "arroba"/"kg": R$ por arroba ' +
+      'Valor da comissão (0 a 100, 2 casas). Gado Gordo em "arroba"/"kg"/"balancao": R$ por arroba ' +
       'de peso vivo (`comissao` = valor × peso_total_quilos / 15). Demais casos: percentual ' +
       '(`comissao` = valor_total_bruto × valor / 100). Ver `modo_comissao` na resposta. Mudar ' +
       'tipo_gado ou modalidade de forma que o modo mude descarta o valor (fica null).',

@@ -22,6 +22,10 @@ export const mensagemLoteComGados = (qtd: number) =>
   `Este lote tem ${qtd} ${qtd === 1 ? 'cabeça pesada' : 'cabeças pesadas'}. ` +
   'Remova ou mova as cabeças antes de excluir';
 
+export const mensagemLoteComCaminhoes = (qtd: number) =>
+  `Este lote tem ${qtd} ${qtd === 1 ? 'caminhão pesado' : 'caminhões pesados'}. ` +
+  'Remova as pesagens antes de excluir';
+
 /** Campos do lote que dependem da modalidade do negócio. */
 type CamposDaModalidade = {
   nome_lote: string;
@@ -87,7 +91,10 @@ export class LotesService {
     return this.prisma.lote.findMany({
       where: { negocio_id: negocioId },
       orderBy: { lote_id: 'asc' },
-      include: { gados: { orderBy: { gado_id: 'asc' } } },
+      include: {
+        gados: { orderBy: { gado_id: 'asc' } },
+        pesagens_balancao: { orderBy: { pesagem_balancao_id: 'asc' } },
+      },
     });
   }
 
@@ -97,6 +104,7 @@ export class LotesService {
       where: { lote_id: loteId },
       include: {
         gados: { orderBy: { gado_id: 'asc' } },
+        pesagens_balancao: { orderBy: { pesagem_balancao_id: 'asc' } },
         negocio: {
           select: {
             empresa_id: true,
@@ -151,6 +159,11 @@ export class LotesService {
     if (atual.gados.length > 0) {
       throw new ConflictException(mensagemLoteComGados(atual.gados.length));
     }
+    if (atual.pesagens_balancao.length > 0) {
+      throw new ConflictException(
+        mensagemLoteComCaminhoes(atual.pesagens_balancao.length),
+      );
+    }
     try {
       return await this.prisma.$transaction(async (tx) => {
         const removido = await tx.lote.delete({ where: { lote_id: loteId } });
@@ -167,7 +180,8 @@ export class LotesService {
    * - arroba: nome e rendimento obrigatórios;
    * - kg: nome obrigatório, rendimento 100 (ignora o enviado);
    * - cabeca: nome "Lote único", rendimento 100 e quantidade de animais obrigatória.
-   * Quantidade só é aceita em "cabeca" — nas demais é o número de cabeças pesadas.
+   * - balancao: nome, rendimento e quantidade de animais obrigatórios.
+   * Em "arroba" e "kg" a quantidade não é aceita: é o número de cabeças pesadas.
    */
   private camposDaModalidade(
     modalidade: string,
@@ -188,9 +202,10 @@ export class LotesService {
         qtd_animais: qtd,
       };
     }
-    if (dto.qtd_animais !== undefined) {
+    const porCaminhao = modalidade === 'balancao';
+    if (dto.qtd_animais !== undefined && !porCaminhao) {
       throw new BadRequestException(
-        'A quantidade de animais só é informada na modalidade "Por cabeça"; nas demais ' +
+        'A quantidade de animais só é informada em "Por cabeça" e "Balanção"; nas demais ' +
           'é o número de cabeças pesadas',
       );
     }
@@ -203,8 +218,19 @@ export class LotesService {
       dto.rendimento_carcaca ?? atual?.rendimento_carcaca.toNumber();
     if (rendimento === undefined) {
       throw new BadRequestException(
-        'Informe o rendimento de carcaça do lote (modalidade "Por @/RC")',
+        `Informe o rendimento de carcaça do lote (modalidade "${porCaminhao ? 'Balanção' : 'Por @/RC'}")`,
       );
+    }
+    if (porCaminhao) {
+      const qtd = dto.qtd_animais ?? atual?.qtd_animais;
+      if (!qtd) {
+        throw new BadRequestException('Informe a quantidade de animais');
+      }
+      return {
+        nome_lote: nome,
+        rendimento_carcaca: rendimento,
+        qtd_animais: qtd,
+      };
     }
     return { nome_lote: nome, rendimento_carcaca: rendimento };
   }

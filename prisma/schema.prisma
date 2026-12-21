@@ -10,7 +10,7 @@
 // via `npx prisma db pull` em 2026-10-03).
 // CHECK constraints existentes no banco não são representadas aqui (Prisma não suporta
 // check constraints nativamente) — continuam sendo validadas via class-validator nos DTOs:
-//   - negocio.modalidade: "arroba" | "kg" | "cabeca"
+//   - negocio.modalidade: "arroba" | "kg" | "cabeca" | "balancao"
 //   - negocio.porcentagem_comissao: entre 0 e 100
 //   - negocio.tipo_gado: "Gordo" | "Reposicao"
 //   - usuario.nivel_acesso: "Admin" | "Normal" | "Externo" (usuario_nivel_acesso_ck)
@@ -69,6 +69,9 @@
 //   - tipos_gado (nova): catálogo de nomes sugeridos para lotes, por empresa, sem FK com lote.
 //     Índice único (empresa_id, lower(nome_gado)) — expressão que o Prisma não modela;
 //     a unicidade sem maiúsculas é checada em TiposGadoService.
+// 2026-12-19: modalidade "balancao" (script-pesagem-balancao.sql): negocio.modalidade virou
+// VARCHAR(8) e a tabela pesagem_balancao guarda uma linha por caminhão. CHECKs: peso_bruto > 0,
+// peso_tara >= 0 e < peso_bruto, peso_liquido = peso_bruto - peso_tara, qtd_animais > 0.
 
 generator client {
   provider = "prisma-client-js"
@@ -172,7 +175,7 @@ model negocio {
   valor_total_liquido     Decimal?           @db.Decimal(15, 2)
   valor_medio             Decimal?           @db.Decimal(15, 2)
   qtd_animais             Int
-  modalidade              String             @db.VarChar(6)
+  modalidade              String             @db.VarChar(8)
   tipo_gado               String             @db.VarChar(9)
   tipo_negocio            String             @db.VarChar(20)
   mais_pesado_quilos      Decimal?           @db.Decimal(15, 2)
@@ -238,6 +241,7 @@ model lote {
   peso_medio_quilos       Decimal? @db.Decimal(14, 4)
   uuid_origem             String?  @unique @db.Uuid
   gados                   gado[]
+  pesagens_balancao       pesagem_balancao[]
   negocio                 negocio  @relation(fields: [negocio_id], references: [negocio_id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([negocio_id], map: "idx_lote_negocio")
@@ -258,6 +262,28 @@ model gado {
 
   @@index([lote_id], map: "idx_gado_lote")
   @@map("gado")
+}
+
+/// Pesagem por caminhão (modalidade "balancao"), em kg: peso_liquido = peso_bruto - peso_tara.
+model pesagem_balancao {
+  pesagem_balancao_id Int      @id @default(autoincrement())
+  lote_id             Int
+  placa               String?  @db.VarChar(10)
+  numero_ticket       String?  @db.VarChar(30)
+  /// Cabeças neste caminhão (opcional); a quantidade que vale no cálculo é a do lote.
+  qtd_animais         Int?
+  peso_bruto          Decimal  @db.Decimal(15, 2)
+  peso_tara           Decimal  @db.Decimal(15, 2)
+  peso_liquido        Decimal  @db.Decimal(15, 2)
+  /// Hora local, como em gado.
+  horario_pesagem     DateTime @db.Time(6)
+  /// Instante em UTC, como em gado.
+  data_pesagem        DateTime @db.Timestamp(6)
+  uuid_origem         String?  @unique @db.Uuid
+  lote                lote     @relation(fields: [lote_id], references: [lote_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([lote_id], map: "idx_pesagem_balancao_lote")
+  @@map("pesagem_balancao")
 }
 
 model comprador {

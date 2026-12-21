@@ -7,6 +7,7 @@ import { FazendasController } from '../fazendas/fazendas.controller';
 import { GadosController } from '../gados/gados.controller';
 import { LotesController } from '../lotes/lotes.controller';
 import { NegociosController } from '../negocios/negocios.controller';
+import { PesagensBalancaoController } from '../pesagens-balancao/pesagens-balancao.controller';
 import { PecuaristasController } from '../pecuaristas/pecuaristas.controller';
 import { TiposGadoController } from '../tipos-gado/tipos-gado.controller';
 import { UploadsController } from '../uploads/uploads.controller';
@@ -155,6 +156,9 @@ describe('@Roles — lotes e gados', () => {
     for (const rota of metodosDe(LotesController)) {
       expect(permite(LotesController, rota, 'Normal')).toBe(true);
     }
+    for (const rota of metodosDe(PesagensBalancaoController)) {
+      expect(permite(PesagensBalancaoController, rota, 'Normal')).toBe(true);
+    }
     for (const rota of ['create', 'findOne', 'update', 'remove']) {
       expect(permite(GadosController, rota, 'Normal')).toBe(true);
     }
@@ -206,6 +210,7 @@ describe('@Roles — Externo: mesmas rotas do Normal', () => {
     LotesController,
     NegociosController,
     PecuaristasController,
+    PesagensBalancaoController,
     TiposGadoController,
     UploadsController,
     UsuariosController,

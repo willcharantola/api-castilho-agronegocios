@@ -43,8 +43,8 @@ export class GadosService {
   /**
    * Lote que recebe a cabeça: precisa existir, ser de um negócio que o usuário pode acessar
    * (o negócio é resolvido aqui pelo lote, nunca pelo que o cliente envia; ver
-   * podeAcessarNegocio) e de uma modalidade com pesagem ("cabeca" não tem registros
-   * individuais de gado). Sem acesso, 404.
+   * podeAcessarNegocio) e de uma modalidade com pesagem ("cabeca" e "balancao"
+   * não têm registros individuais de gado). Sem acesso, 404.
    */
   private async loteParaPesagem(loteId: number, usuario: AuthenticatedUser) {
     const lote = await this.prisma.lote.findUnique({
@@ -54,9 +54,9 @@ export class GadosService {
     if (!lote || !podeAcessarNegocio(usuario, lote.negocio)) {
       throw new NotFoundException(`Lote ${loteId} não encontrado`);
     }
-    if (lote.negocio.modalidade === 'cabeca') {
+    if (['cabeca', 'balancao'].includes(lote.negocio.modalidade)) {
       throw new BadRequestException(
-        `O negócio ${lote.negocio_id} é da modalidade "cabeca" e não tem pesagem individual`,
+        `O negócio ${lote.negocio_id} é da modalidade "${lote.negocio.modalidade}" e não tem pesagem individual`,
       );
     }
     return lote;

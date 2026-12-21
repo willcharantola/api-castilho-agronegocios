@@ -2,7 +2,7 @@
 // constantes TypeScript — e não enums do Prisma — para os DTOs validarem exatamente as
 // mesmas grafias gravadas no banco.
 
-export const MODALIDADES = ['arroba', 'kg', 'cabeca'] as const;
+export const MODALIDADES = ['arroba', 'kg', 'cabeca', 'balancao'] as const;
 export type Modalidade = (typeof MODALIDADES)[number];
 
 export const TIPOS_GADO = ['Gordo', 'Reposicao'] as const;

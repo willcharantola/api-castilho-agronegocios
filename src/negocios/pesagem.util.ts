@@ -14,6 +14,21 @@ const SELECT_GADO_PESAGEM = {
   uuid_origem: true,
 } as const satisfies Prisma.gadoSelect;
 
+/** Caminhão do balanção: não tem valores em R$. */
+const SELECT_CAMINHAO = {
+  pesagem_balancao_id: true,
+  lote_id: true,
+  placa: true,
+  numero_ticket: true,
+  qtd_animais: true,
+  peso_bruto: true,
+  peso_tara: true,
+  peso_liquido: true,
+  data_pesagem: true,
+  horario_pesagem: true,
+  uuid_origem: true,
+} as const satisfies Prisma.pesagem_balancaoSelect;
+
 /** Negócio da listagem "Minhas pesagens". */
 export const SELECT_ITEM_PESAGEM = {
   negocio_id: true,
@@ -25,7 +40,9 @@ export const SELECT_ITEM_PESAGEM = {
   hora_fim_pesagem: true,
   fazenda: { select: { nome_fazenda: true } },
   pecuarista: { select: { nome_pecuarista: true } },
-  lotes: { select: { _count: { select: { gados: true } } } },
+  lotes: {
+    select: { _count: { select: { gados: true, pesagens_balancao: true } } },
+  },
 } as const satisfies Prisma.negocioSelect;
 
 /** Negócio da tela de pesagem: lotes (sem preço) e as cabeças já lançadas. */
@@ -49,6 +66,10 @@ export const SELECT_PESAGEM = {
       rendimento_carcaca: true,
       qtd_animais: true,
       gados: { orderBy: { gado_id: 'asc' }, select: SELECT_GADO_PESAGEM },
+      pesagens_balancao: {
+        orderBy: { pesagem_balancao_id: 'asc' },
+        select: SELECT_CAMINHAO,
+      },
     },
   },
 } as const satisfies Prisma.negocioSelect;
@@ -104,6 +125,10 @@ export function itemMinhasPesagens(n: ItemPesagemGravado) {
   return {
     ...cabecalho(n),
     gados_pesados: n.lotes.reduce((soma, l) => soma + l._count.gados, 0),
+    caminhoes_pesados: n.lotes.reduce(
+      (soma, l) => soma + l._count.pesagens_balancao,
+      0,
+    ),
   };
 }
 
@@ -120,6 +145,8 @@ export function negocioParaPesagem(n: PesagemGravada) {
       qtd_animais: l.qtd_animais,
       qtd_gados: l.gados.length,
       gados: l.gados.map(gadoParaNormal),
+      // O select já é a whitelist (SELECT_CAMINHAO).
+      pesagens_balancao: l.pesagens_balancao,
     })),
   };
 }

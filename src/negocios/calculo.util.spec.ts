@@ -305,6 +305,8 @@ describe('modoComissao', () => {
   it.each([
     ['Gordo', 'arroba', 'por_arroba'],
     ['Gordo', 'kg', 'por_arroba'],
+    ['Gordo', 'balancao', 'por_arroba'],
+    ['Reposicao', 'balancao', 'percentual'],
     ['Gordo', 'cabeca', 'percentual'],
     ['Reposicao', 'arroba', 'percentual'],
     ['Reposicao', 'kg', 'percentual'],

@@ -1,4 +1,8 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateNegocioDto } from './dto/create-negocio.dto';
@@ -7,6 +11,7 @@ import {
   MENSAGEM_COMPRADOR_NAO_ENCONTRADO,
   MENSAGEM_FAZENDA_DE_OUTRO_PECUARISTA,
   MENSAGEM_RESPONSAVEL_INVALIDO,
+  MENSAGEM_TROCA_COM_PESAGENS,
   MENSAGEM_TROCA_PARA_CABECA,
   NegociosService,
 } from './negocios.service';
@@ -416,8 +421,8 @@ describe('NegociosService.update — troca do tipo de gado', () => {
           fazenda_id: 2,
           comprador_pecuarista_id: null,
           lotes: [
-            { lote_id: 10, gados: [] },
-            { lote_id: 20, gados: [] },
+            { lote_id: 10, gados: [], pesagens_balancao: [] },
+            { lote_id: 20, gados: [], pesagens_balancao: [] },
           ],
           ...extras,
         }),
@@ -470,15 +475,18 @@ describe('NegociosService.update — troca do tipo de gado', () => {
 });
 
 describe('NegociosService.update — troca de modalidade', () => {
-  function servicoComNegocio(lotes: { gados: unknown[] }[]) {
+  function servicoComNegocio(
+    lotes: { gados: unknown[]; pesagens_balancao?: unknown[] }[],
+    modalidade = 'arroba',
+  ) {
     const prisma = {
       negocio: {
         findUnique: jest.fn().mockResolvedValue({
           negocio_id: 1,
-          modalidade: 'arroba',
+          modalidade,
           pecuarista_id: 3,
           fazenda_id: 2,
-          lotes,
+          lotes: lotes.map((l) => ({ pesagens_balancao: [], ...l })),
         }),
       },
       $transaction: jest.fn(),
@@ -505,6 +513,53 @@ describe('NegociosService.update — troca de modalidade', () => {
     await expect(
       servico.update(1, { modalidade: 'cabeca' }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('NegociosService.update — entrar e sair do balanção', () => {
+  function servico(
+    modalidade: string,
+    lote: { gados: unknown[]; pesagens_balancao: unknown[] },
+  ) {
+    const prisma = {
+      negocio: {
+        findUnique: jest.fn().mockResolvedValue({
+          modalidade,
+          tipo_gado: 'Gordo',
+          pecuarista_id: 3,
+          fazenda_id: 2,
+          comprador_pecuarista_id: null,
+          lotes: [lote],
+        }),
+        findUniqueOrThrow: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn(),
+    };
+    return {
+      prisma,
+      s: new NegociosService(prisma as unknown as PrismaService),
+    };
+  }
+
+  it.each([
+    ['arroba', 'balancao', { gados: [{}], pesagens_balancao: [] }],
+    ['balancao', 'arroba', { gados: [], pesagens_balancao: [{}] }],
+    ['balancao', 'cabeca', { gados: [], pesagens_balancao: [{}] }],
+  ])('%s → %s com pesagens → 409', async (de, para, lote) => {
+    const { s, prisma } = servico(de, lote);
+    const erro = s.update(1, { modalidade: para });
+    await expect(erro).rejects.toBeInstanceOf(ConflictException);
+    await expect(erro).rejects.toThrow(MENSAGEM_TROCA_COM_PESAGENS);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['arroba', 'balancao'],
+    ['balancao', 'kg'],
+  ])('%s → %s sem pesagens é livre', async (de, para) => {
+    const { s, prisma } = servico(de, { gados: [], pesagens_balancao: [] });
+    await s.update(1, { modalidade: para });
+    expect(prisma.$transaction).toHaveBeenCalled();
   });
 });
 

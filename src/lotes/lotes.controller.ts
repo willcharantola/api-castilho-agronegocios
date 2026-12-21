@@ -67,7 +67,9 @@ export class LotesController {
     return this.lotesService.update(id, dto, user);
   }
 
-  @ApiOperation({ description: '409 se o lote tiver cabeças pesadas.' })
+  @ApiOperation({
+    description: '409 se o lote tiver cabeças ou caminhões pesados.',
+  })
   @Delete('lotes/:id')
   remove(
     @Param('id', ParseIntPipe) id: number,
