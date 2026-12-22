@@ -57,7 +57,10 @@ function criarServico(lotes: ReturnType<typeof lote>[]) {
     },
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
   };
-  const negocios = { recalcular: jest.fn(), registrarInicioPesagem: jest.fn() };
+  const negocios = {
+    recalcular: jest.fn(),
+    registrarHorariosPesagem: jest.fn(),
+  };
   return {
     tx,
     negocios,
@@ -79,7 +82,11 @@ describe('GadosService.create', () => {
       peso_arroba: 20,
       valor_total: 6000,
     });
-    expect(negocios.registrarInicioPesagem).toHaveBeenCalled();
+    expect(negocios.registrarHorariosPesagem).toHaveBeenCalledWith(
+      tx,
+      1,
+      expect.any(Date),
+    );
     expect(negocios.recalcular).toHaveBeenCalledWith(tx, 1);
   });
 

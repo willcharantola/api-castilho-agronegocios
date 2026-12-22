@@ -104,8 +104,8 @@ export class GadosService {
               ...this.valores(lote, dto.peso_total),
             },
           });
-          // Primeiro gado do negócio marca o início da pesagem (no-op nos seguintes).
-          await this.negociosService.registrarInicioPesagem(
+          // Início (só no primeiro gado) e fim (sempre: última pesagem) do negócio.
+          await this.negociosService.registrarHorariosPesagem(
             tx,
             lote.negocio_id,
             horarioPesagem,

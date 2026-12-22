@@ -78,7 +78,7 @@ export class PesagensBalancaoService {
                 : new Date(),
             },
           });
-          await this.negociosService.registrarInicioPesagem(
+          await this.negociosService.registrarHorariosPesagem(
             tx,
             lote.negocio_id,
             horario,
