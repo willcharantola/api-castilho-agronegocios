@@ -44,6 +44,7 @@ function bancoEmMemoria(modalidade = 'balancao') {
     aliquota_funrural: dec(1.5),
     aliquota_senar: dec(0.2),
     hora_inicio_pesagem: null,
+    hora_fim_pesagem: null,
   };
   const lote: Record<string, unknown> = {
     lote_id: 10,
@@ -77,7 +78,12 @@ function bancoEmMemoria(modalidade = 'balancao') {
           aliquota_senar: dec(data.aliquota_senar),
         }),
       ),
-      updateMany: jest.fn(async ({ data }) => Object.assign(negocio, data)),
+      // Como no banco: só atualiza se o negócio casar com o filtro (ex.: início ainda NULL).
+      updateMany: jest.fn(async ({ where, data }) =>
+        Object.entries(where).every(([k, v]) => negocio[k] === v)
+          ? Object.assign(negocio, data)
+          : negocio,
+      ),
     },
     lote: {
       findMany: jest.fn(async () => [
@@ -151,6 +157,15 @@ describe('PesagensBalancaoService', () => {
       mais_leve_quilos: null,
     });
     expect(negocio.hora_inicio_pesagem).not.toBeNull();
+  });
+
+  it('início na primeira pesagem; fim na última, sem precisar concluir', async () => {
+    const { servico, negocio } = bancoEmMemoria();
+    await servico.create(10, C1, ADMIN);
+    await servico.create(10, { ...C2, horario_pesagem: '11:45' }, ADMIN);
+    const hora = (v: unknown) => (v as Date).toISOString().slice(11, 16);
+    expect(hora(negocio.hora_inicio_pesagem)).toBe('10:30');
+    expect(hora(negocio.hora_fim_pesagem)).toBe('11:45');
   });
 
   it('editar e excluir recalculam tudo', async () => {

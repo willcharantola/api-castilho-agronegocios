@@ -229,8 +229,11 @@ criação (`aliquota_funrural`, `aliquota_senar`): `"Desconto em folha"` → só
 `"Funrural"` → só Funrural; `"Livre"` → ambos 0,00.
 
 **Horários de pesagem** (registrados pelo servidor, nunca enviados pelo front — enviá-los gera 400):
-`hora_inicio_pesagem` é gravado no primeiro `POST /gados` do negócio (não é sobrescrito nos
-seguintes); `hora_fim_pesagem` é gravado em `PATCH /negocios/:id/concluir` (botão "Concluir").
+`hora_inicio_pesagem` é gravado na primeira pesagem do negócio (`POST /gados` ou
+`POST /lotes/:id/pesagens-balancao`; não é sobrescrito nas seguintes); `hora_fim_pesagem` é
+atualizado a cada pesagem com o horário dela (o fim é a última pesagem, mesmo sem "Concluir" ou
+com pesagens feitas depois pelo detalhe do negócio) e, por fim, em `PATCH /negocios/:id/concluir`
+(botão "Concluir"). Excluir ou editar uma pesagem não muda os horários.
 Os horários são a **hora local do cliente**: o front envia o fuso do aparelho no header
 `X-Fuso-Horario` (ex.: `America/Cuiaba`) e a API converte o instante do servidor para esse fuso
 (sem header ou com fuso inválido, usa `America/Sao_Paulo`).

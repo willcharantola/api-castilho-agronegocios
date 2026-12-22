@@ -212,8 +212,8 @@ export class NegociosService {
             // Ainda não há lotes (bruto = 0), então a comissão em R$ começa em 0
             // e é recalculada por recalcular() conforme o valor total muda.
             comissao: dto.porcentagem_comissao != null ? 0 : null,
-            // Preenchidos pelo servidor: hora_inicio_pesagem no primeiro gado cadastrado
-            // (GadosService.create) e hora_fim_pesagem ao concluir o cadastro (concluir()).
+            // Preenchidos pelo servidor: início na primeira pesagem, fim na última e ao
+            // concluir o cadastro (registrarHorariosPesagem e concluir()).
             hora_inicio_pesagem: null,
             hora_fim_pesagem: null,
             // NOT NULL no banco: começam em 0 e são preenchidos pelo recálculo a partir dos
@@ -506,12 +506,15 @@ export class NegociosService {
   }
 
   /**
-   * Registra hora_inicio_pesagem apenas se ainda estiver NULL — ou seja, só no
-   * primeiro gado cadastrado no negócio. O filtro no próprio UPDATE torna a
-   * operação atômica: cadastros simultâneos não sobrescrevem o valor. `horario` é o
-   * horario_pesagem do gado (hora do aparelho, quando veio da fila offline).
+   * Horários da pesagem a cada cabeça ou caminhão cadastrado (`horario` = horario_pesagem
+   * dele, hora do aparelho quando veio da fila offline):
+   * - hora_inicio_pesagem só se ainda estiver NULL (primeira pesagem). O filtro no próprio
+   *   UPDATE torna a operação atômica: cadastros simultâneos não sobrescrevem o valor;
+   * - hora_fim_pesagem sempre: o fim é a última pesagem registrada, mesmo que o usuário não
+   *   toque em "Concluir" ou pese mais tarde pelo detalhe do negócio. Concluir grava depois
+   *   a hora do clique. A fila envia na ordem de cadastro, então a última enviada é a última pesada.
    */
-  async registrarInicioPesagem(
+  async registrarHorariosPesagem(
     tx: Prisma.TransactionClient,
     negocioId: number,
     horario: Date,
@@ -519,6 +522,10 @@ export class NegociosService {
     await tx.negocio.updateMany({
       where: { negocio_id: negocioId, hora_inicio_pesagem: null },
       data: { hora_inicio_pesagem: horario },
+    });
+    await tx.negocio.updateMany({
+      where: { negocio_id: negocioId },
+      data: { hora_fim_pesagem: horario },
     });
   }
 
